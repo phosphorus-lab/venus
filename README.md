@@ -98,6 +98,34 @@ Inside a library, `venus check` checks its declarations and `venus build` writes
 
 `add`, `check`, `build` and `run` resolve the dependency graph. When needed, Venus atomically writes the package’s resolved imports to `build/.venus/imports`. After checking out or moving a project, run `venus check` so the compiler and language server can locate dependencies on this machine. Version control should contain manifests and source files.
 
+## Workspaces and output directories
+
+A root manifest can group projects under explicit member aliases. Each member keeps its own manifest and dependencies.
+
+```toml
+[build]
+target_dir = "target/venus"
+
+[workspace.members]
+math = "planets/math"
+string = "planets/string"
+```
+
+A member can take a dependency from the root member table.
+
+```toml
+[dependencies]
+string = { workspace = true }
+```
+
+Venus searches parent directories for the nearest workspace that lists the consuming project. It looks up `string` in that workspace’s `[workspace.members]` and resolves its path relative to the workspace manifest. Running Venus from the member directory uses the same dependency. A quoted dependency path remains relative to the consuming project.
+
+From the root, `venus check` or `venus build` processes every member. `venus build math` selects a single member, and `venus run app` runs an executable member. Workspace outputs use their member aliases. For example, a debug build of the math library produces `target/venus/debug/math.o`. Running from a listed member or its source directory builds only that member, using the workspace target directory, profile cache and member alias. Additional explicitly named executable targets are scoped under `<target_dir>/members/<alias>/`. An unlisted project uses its own settings.
+
+`[build] target_dir` also works in an ordinary project. Relative paths start at the manifest directory. Executables, library objects and incremental caches go under that directory. The default is `build`. The workspace root stores member import maps under `build/.venus/members/<member-path>/imports` and the last full workspace object index under `build/.venus/`. Vita's Cargo build consumes this index to package native stdlib objects with the compiler.
+
+During an interactive `venus build`, the active planet appears beside a horizontal track and the completion count. The moon cycles through phases while each target builds. Its position marks completed targets along the solid line, with a dotted line for the remaining work. Completed lines include the planet name, its declared version when available, and its directory (relative to the workspace for members). The final `Ready` line reports total elapsed build time. Up-to-date targets show `Steady`, and executable links show `Linked`. Compiler diagnostics stay in the terminal history. Redirected output retains one artifact path per line. `NO_COLOR` disables colors and `TERM=dumb` disables the animation.
+
 ## Incremental builds
 
 Venus compiles the root and its dependencies into separate native objects. Targets built from the same project share a cache in `build/incremental/debug/` or `build/incremental/release/`. A repeat build resolves imports and validates cached inputs and outputs. When they match, Venus reuses the executable. After an edit, Vita rechecks the program and recompiles the objects whose generated code or native compile inputs changed, then relinks if needed. An API or generic specialization change can affect several planets.
@@ -111,3 +139,5 @@ Venus reads a TOML subset covering the tables above, bare identifier keys, doubl
 New projects start at version `0.0.1`. Existing manifests can omit `version`. Each target and library resolves `entry` relative to its own `source_dir`, which is relative to the manifest directory and defaults to `.`.
 
 A target can also specify `native = "host.c"` (relative to the manifest directory) to compile one C companion source and link it with the Vita target object. Run `./tests/smoke.sh` after bootstrapping to exercise new projects, transitive dependencies, debug and release executables, and preservation of the previous output on a failed build.
+
+A library may set `namespace = "image"` in `[project]`. A direct dependency on that library can import it by its qualified project name, for example `#image::bytes;`, or by the alias in `[dependencies]`. Both imports resolve to the same library entry.
