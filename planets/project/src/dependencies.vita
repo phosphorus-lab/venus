@@ -52,17 +52,23 @@ fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> s
         }
     }
     ? publish {
-        $build = str::format("{root}/build");
-        $local = str::format("{build}/.venus");
-        $directory = local;
+        $target = layout::target_directory(root, package.target_dir);
+        $directory = target;
+        $legacy = file::exists(str::format("{root}/.venus/imports")) ||
+            file::exists(str::format("{root}/build/.venus/imports"));
         ? workspace_root != "" {
+            target = layout::target_directory(workspace_root, workspace.directory);
             $relative = path::relative(workspace_root, root);
-            directory = str::format("{workspace_root}/build/.venus/members/{relative}");
+            directory = str::format("{target}/members/{relative}");
+            legacy = legacy || file::exists(str::format("{target}/.venus/members/{relative}/imports"));
+            legacy = legacy || file::exists(str::format("{workspace_root}/build/.venus/members/{relative}/imports"));
+        } ! {
+            legacy = legacy || file::exists(str::format("{target}/.venus/imports"));
         }
-        $map = str::format("{directory}/imports");
+        $map = str::format("{directory}/imports.map");
         ? file::exists(map) {
             ? file::read(map) != imports { file::write(map, imports); }
-        }!? imports != "" || file::exists(str::format("{root}/.venus/imports")) || (workspace_root != "" && file::exists(str::format("{local}/imports"))) {
+        }!? imports != "" || legacy {
             layout::ensure_tree(directory);
             file::write(map, imports);
         }

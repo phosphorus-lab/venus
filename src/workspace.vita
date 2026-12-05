@@ -46,11 +46,8 @@ fn member_count(members: str) -> i32 {
     }
     ? !found { project::fail("unknown workspace member"); }
     ? action == "build" && selected == "" {
-        file::ensure_dir(str::format("{root}/build"));
-        $metadata = str::format("{root}/build/.venus");
-        file::ensure_dir(metadata);
         $profile = release ? { "release" }! { "debug" };
-        $index = str::format("{metadata}/objects-{profile}");
+        $index = str::format("{directory}/{profile}/objects.list");
         ? !file::exists(index) || file::read(index) != outputs { file::write(index, outputs); }
     }
     ? live { progress::finished(release, done, start); }

@@ -1,4 +1,4 @@
-#stdlib::{file, string};
+#stdlib::file;
 #workspace_members;
 #dependencies;
 #diagnostic;
@@ -29,8 +29,7 @@ struct BuildSettings { members: str, directory: str, alias: str, member_path: st
             relative = manifest::field(workspace.members, alias);
         }
     }
-    ? dir == "" { dir = "build"; }
-    ? !string::starts(dir, "/") { dir = str::format("{owner}/{dir}"); }
+    dir = layout::target_directory(owner, dir);
     .{ members = package.members, directory = dir, alias = alias, member_path = relative, default_name = package.project }
 }
 

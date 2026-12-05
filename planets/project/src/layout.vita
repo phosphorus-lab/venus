@@ -33,6 +33,12 @@
         !path.contains("\t")
 }
 
+@fn target_directory(owner: str, configured: str) -> str {
+    ? configured == "" { return str::format("{owner}/build"); }
+    ? string::starts(configured, "/") { return configured; }
+    str::format("{owner}/{configured}")
+}
+
 @fn ensure_tree(directory: str) {
     ? file::is_dir(directory) { return; }
     $parent = path::parent(directory);
