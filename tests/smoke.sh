@@ -83,3 +83,75 @@ TOML
 printf '%s\n' '21 * 2' > legacy/main.vita
 (cd legacy && test "$("$venus" run)" = 42)
 printf '%s\n' "Venus smoke tests passed"
+
+# Workspace builds publish library objects in the configured target directory.
+mkdir "$work/workspace"
+cd "$work/workspace"
+"$venus" new --lib math
+"$venus" new app
+cat > venus.toml <<'TOML'
+[build]
+target_dir = "out/custom target"
+[workspace.members]
+numbers = "math"
+hello = "app"
+TOML
+printf '\n[build]\ntarget_dir = "ignored-member-output"\n' >> math/venus.toml
+"$venus" check
+"$venus" build
+test -s "out/custom target/debug/numbers.o"
+test -x "out/custom target/debug/hello"
+test "$(cat build/.venus/objects-debug)" = "$PWD/out/custom target/debug/numbers.o"
+test "$("$venus" run hello)" = 'Hello from app!'
+"$venus" build numbers --release
+test -s "out/custom target/release/numbers.o"
+test ! -e "out/custom target/release/hello"
+if "$venus" build missing; then exit 1; fi
+
+# Resolve an opted-in dependency by its workspace alias at either entry point.
+printf '\n[target.inspect]\nsource_dir = "src"\nentry = "main.vita"\n' >> app/venus.toml
+cat >> app/venus.toml <<'TOML'
+
+[dependencies]
+numbers = {workspace = true} # alias in the workspace manifest
+TOML
+printf '%s\n' '#numbers; #stdlib::io; io::writeln(numbers::identity(42));' > app/src/main.vita
+test "$("$venus" run hello)" = 42
+(cd app/src && test "$("$venus" run)" = 42)
+mkdir libs
+mv math 'libs/new math'
+sed -i 's|numbers = "math"|numbers = "libs/new math"|' venus.toml
+shared="$PWD/out/custom target"
+test "$(cd app/src && "$venus" build)" = "$shared/debug/hello"
+test "$("$shared/debug/hello")" = 42
+test "$(cd 'libs/new math/src' && "$venus" build --release)" = "$shared/release/numbers.o"
+test ! -e app/build && test ! -e 'libs/new math/build' && test ! -e 'libs/new math/ignored-member-output'
+test "$(cd app && "$venus" build inspect)" = "$shared/members/hello/debug/inspect"
+test "$(cd app && "$venus" run inspect)" = 42
+"$venus" build
+test "$(cat build/.venus/members/app/imports)" = "$(printf 'numbers\t%s' "$PWD/libs/new math/src/lib.vita")"
+
+# Both direct compiler calls and Venus prefer the central map on an older checkout.
+mkdir -p app/build/.venus
+printf 'invalid old map\n' > app/build/.venus/imports
+(cd app/src && "${VITAC:-vitac}" check main.vita)
+(cd app/src && "$venus" check)
+grep -Fx "invalid old map" app/build/.venus/imports
+
+# Report missing members at the dependency declaration without publishing a broken map.
+cp build/.venus/members/app/imports expected-imports
+printf '%s\n' 'missing = { workspace = true }' >> app/venus.toml
+line=$(wc -l < app/venus.toml | tr -d ' ')
+if (cd app && "$venus" check) 2>err; then exit 1; fi
+grep -F "app/venus.toml:$line: no member named missing" err
+cmp expected-imports build/.venus/members/app/imports
+
+"$venus" new outsider
+test "$(cd outsider && "$venus" build)" = "$PWD/outsider/build/debug/outsider"
+printf '\n[dependencies]\nnumbers = { workspace = true }\n' >> outsider/venus.toml
+if (cd outsider && "$venus" check) 2>err; then exit 1; fi
+grep -F "no enclosing workspace lists this project" err
+
+sed -i 's/workspace = true/workspace = false/' outsider/venus.toml
+if (cd outsider && "$venus" check) 2>err; then exit 1; fi
+grep -F "expected { workspace = true }" err
