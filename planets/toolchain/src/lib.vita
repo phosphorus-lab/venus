@@ -2,21 +2,42 @@
 #project;
 #compiler;
 
-@fn check(root: str, name: str) -> i32 {
-    $target = project::resolve(root, name, true);
+@fn check_target(target) -> i32 {
     $vitac = compiler::locate();
     ? target.library { return process::run(vitac, ["check", target.entry, "--lib"]); }
     process::run(vitac, ["check", target.entry])
 }
 
+@fn build_target(target, release: bool, directory: str) -> str {
+    compiler::compile(directory, target, release, compiler::locate(), "")
+}
+
+@fn build_with_status(target, release: bool, directory: str, label: str) -> str {
+    compiler::compile(directory, target, release, compiler::locate(), label)
+}
+
+@fn build_with_progress(target, release: bool, directory: str, label: str, done: i32, total: i32) -> str {
+    compiler::compile_progress(directory, target, release, compiler::locate(), label, done, total)
+}
+
+@fn run_target(target, release: bool, forward_from: i32, directory: str) -> i32 {
+    ? target.library { project::fail("a library cannot be run; choose an executable target"); }
+    $binary = compiler::compile(directory, target, release, compiler::locate(), "");
+    process::run_forwarded(binary, forward_from)
+}
+
+@fn check(root: str, name: str) -> i32 {
+    check_target(project::resolve(root, name, true))
+}
+
 @fn build(root: str, name: str, release: bool) -> str {
-    $target = project::resolve(root, name, false);
-    compiler::compile(root, target, release, compiler::locate())
+    $settings = project::build_settings(root);
+    $local = project::local_target(root, name, settings, false);
+    build_target(local.target, release, local.directory)
 }
 
 @fn run(root: str, name: str, release: bool, forward_from: i32) -> i32 {
-    $target = project::resolve(root, name, false);
-    ? target.library { project::fail("a library cannot be run; choose an executable target"); }
-    $binary = compiler::compile(root, target, release, compiler::locate());
-    process::run_forwarded(binary, forward_from)
+    $settings = project::build_settings(root);
+    $local = project::local_target(root, name, settings, false);
+    run_target(local.target, release, forward_from, local.directory)
 }

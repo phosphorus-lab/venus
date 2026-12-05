@@ -17,23 +17,50 @@
     ""
 }
 
-@fn compile(root: str, target, release: bool, vitac: str) -> str {
+fn ensure_tree(directory: str) {
+    ? file::is_dir(directory) { return; }
+    $parent = path::parent(directory);
+    ? parent != directory { ensure_tree(parent); }
+    file::ensure_dir(directory);
+}
+
+fn invoke(vitac: str, label: str, done: i32, total: i32, args: str[]) -> i32 {
+    // The leading log and color options are for the interactive display.
+    ? label == "" { return process::run(vitac, args[2..args.len()]); }
+    ? total > 0 { return process::run_with_progress(vitac, args, label, done, total); }
+    process::run_with_status(vitac, args, label)
+}
+
+@fn compile(build: str, target, release: bool, vitac: str, label: str) -> str {
+    compile_progress(build, target, release, vitac, label, 0, 0)
+}
+
+@fn compile_progress(build: str, target, release: bool, vitac: str, label: str, done: i32, total: i32) -> str {
     $profile = release ? { "release" }! { "debug" };
     $flag = release ? { "-O2" }! { "-O0" };
-    $build = str::format("{root}/build");
+
     $out = str::format("{build}/{profile}");
-    file::ensure_dir(build);
+    ensure_tree(build);
     file::ensure_dir(out);
     $name = target.name;
+    $log = "";
+    ? label != "" {
+        $version = target.version;
+        $path = target.display_path;
+        $tag = version == "" ? { "" }! { str::format(" v{version}") };
+        log = str::format("--build-log={name}{tag} ({path})");
+    }
+    // vitac writes into the progress relay's pipe, so use the parent terminal's color setting.
+    $color = label != "" && process::terminal_width(2) > 0 ? { "--color=always" }! { "--color=auto" };
     $binary = target.library ? { str::format("{out}/{name}.o") }! { str::format("{out}/{name}") };
     $cache = str::format("{build}/incremental/{profile}");
     $status = 0;
     ? target.library {
-        status = process::run(vitac, [target.entry, flag, "-c", "--lib", "--incremental", cache, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "-c", "--lib", "--incremental", cache, "-o", binary]);
     }!? target.native == "" {
-        status = process::run(vitac, [target.entry, flag, "--incremental", cache, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "--incremental", cache, "-o", binary]);
     }! {
-        status = process::run(vitac, [target.entry, flag, "--incremental", cache, "--native-source", target.native, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "--incremental", cache, "--native-source", target.native, "-o", binary]);
     }
     ? status != 0 { process::exit(status); }
     binary
