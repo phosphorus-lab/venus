@@ -1,5 +1,6 @@
-#stdlib::{file, io, path, process, string};
+#stdlib::{file, io, path, process, string, time};
 #project;
+#progress;
 
 fn remove_tree(directory: str) {
     $status = process::run("rm", ["-rf", "--one-file-system", "--", directory]);
@@ -12,20 +13,29 @@ fn remove_if_empty(directory: str) {
     ? status != 0 { process::exit(status); }
 }
 
+fn nothing_to_clean(live: bool) {
+    ? live { io::writeln(progress::status_heading("Already clean", "96")); }
+    ! { io::writeln("Nothing to clean"); }
+}
+
 @fn execute() {
     ? process::argc() != 2 { project::fail("usage: venus clean"); }
+    $live = process::terminal_width(1) > 0 && process::env("TERM") != "dumb";
+    $start: i64 = live ? { time::monotonic_ns() }! { 0 };
     $root = project::root();
     $directory = project::build_settings(root).directory;
-    ? !file::exists(directory) { io::writeln("Nothing to clean"); return; }
+    ? !file::exists(directory) { nothing_to_clean(live); return; }
     ? !file::is_dir(directory) { project::fail(str::format("target directory is not a directory: {directory}")); }
     $base = file::absolute(directory);
     ? base == "/" || base == root || string::starts(root, str::format("{base}/")) ||
         file::is_file(path::join(base, "venus.toml")) {
         project::fail(str::format("refusing to clean project directory: {base}"));
     }
-    $removed = false;
+    $label = live ? { path::relative(file::cwd(), base) }! { base };
+    $profiles = "";
     $old = path::join(base, "incremental");
     * $profile:["debug", "release"] {
+        $removed = false;
         $out = path::join(base, profile);
         $cache = path::join(old, profile);
         $legacy = file::is_file(path::join(cache, "build.lock")) && file::absolute(cache) == cache;
@@ -41,9 +51,16 @@ fn remove_if_empty(directory: str) {
             }
         }
         ? legacy { remove_tree(cache); removed = true; }
+        ? removed {
+            profiles = profiles == "" ? { profile }! { str::format("{profiles} · {profile}") };
+        }
     }
-    ? !removed { io::writeln("Nothing to clean"); return; }
+    ? profiles == "" { nothing_to_clean(live); return; }
     ? file::is_dir(old) { remove_if_empty(old); }
     remove_if_empty(directory);
-    io::writeln(str::format("Cleaned {base}"));
+    ? !live { io::writeln(str::format("Cleaned {base}")); return; }
+    $heading = progress::status_heading("Cleaned", "92");
+    ? string::find_control(label, 0) == label.byte_len() { heading = str::format("{heading} {label}/"); }
+    $duration = progress::elapsed(start);
+    io::writeln(str::format("{heading}\n  {profiles} · {duration}"));
 }

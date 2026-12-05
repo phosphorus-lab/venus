@@ -4,6 +4,13 @@
     process::terminal_width(1) > 0 && process::terminal_width(2) > 0 && process::env("TERM") != "dumb"
 }
 
+@fn status_heading(label: str, color: str) -> str {
+    $heading = str::format("✦ {label}");
+    ? process::env("NO_COLOR") != "" { return heading; }
+    $esc = string::ascii_byte(27);
+    str::format("{esc}[1;{color}m{heading}{esc}[0m")
+}
+
 @fn label(name: str) -> str {
     ? process::terminal_width(2) < 40 { return name; }
     // Planet identifiers are ASCII, so each byte occupies one terminal column.
@@ -13,7 +20,7 @@
     str::format("Orbiting  {field}")
 }
 
-fn elapsed(start: i64) -> str {
+@fn elapsed(start: i64) -> str {
     $ms = (time::monotonic_ns() - start) / 1000000;
     ? ms < 1000 { return str::format("{ms}ms"); }
     $seconds = ms / 1000;

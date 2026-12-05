@@ -1,5 +1,6 @@
 #stdlib::{file, io, path, process, string};
 #project;
+#progress;
 
 fn shell_word(text: str) -> str {
     $safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-";
@@ -12,13 +13,6 @@ fn shell_word(text: str) -> str {
         i += 1;
     }
     text
-}
-
-fn status_heading(label: str, color: str) -> str {
-    $heading = str::format("✦ {label}");
-    ? process::env("NO_COLOR") != "" { return heading; }
-    $esc = string::ascii_byte(27);
-    str::format("{esc}[1;{color}m{heading}{esc}[0m")
 }
 
 fn next_steps(directory: str, action: str) -> str {
@@ -39,7 +33,7 @@ fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
         io::writeln(str::format("Created {directory}"));
         return;
     }
-    $heading = status_heading("Created", "96");
+    $heading = progress::status_heading("Created", "96");
     $kind = lib ? { "Library" }! { "Application" };
     $action = lib ? { "check" }! { "run" };
     $hint = next_steps(directory, action);
@@ -49,7 +43,7 @@ fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
 fn already_exists(directory: str) {
     $heading = "Already exists";
     ? process::terminal_width(2) > 0 && process::env("TERM") != "dumb" {
-        heading = status_heading(heading, "93");
+        heading = progress::status_heading(heading, "93");
     }
     $label = directory;
     ? string::find_control(directory, 0) < directory.byte_len() { label = path::basename(directory); }

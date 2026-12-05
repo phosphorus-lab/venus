@@ -169,4 +169,10 @@ with tempfile.TemporaryDirectory() as temp:
     after_log = resumed.split(b"Built dependency\r\n", 1)[1]
     assert after_log.index(b"Orbiting") < after_log.index(b"Ready"), resumed
 
+    code, cleaned = terminal_command(root / "alpha", colored, [VENUS, "clean"])
+    assert code == 0 and "\x1b[1;92m✦ Cleaned\x1b[0m ../build/".encode() in cleaned, cleaned
+    assert re.search(r"  debug · release · (?:\d+ms|\d+\.\d{2}s)\r\n", cleaned.decode()), cleaned
+    code, empty = terminal_command(root, real, [VENUS, "clean"])
+    assert code == 0 and empty.decode().splitlines() == ["✦ Already clean"], empty
+
 print("Venus terminal progress tests passed")
