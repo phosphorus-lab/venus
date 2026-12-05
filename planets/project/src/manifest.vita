@@ -1,10 +1,13 @@
-#stdlib::{file, text};
+#stdlib::{file, string};
 #diagnostic;
 #layout;
 #toml;
 
 struct Manifest {
     project: str,
+    namespace: str,
+    members: str,
+    target_dir: str,
     version: str,
     source_dirs: str,
     library: str,
@@ -19,7 +22,7 @@ fn invalid(path: str, line: i32, reason: str) {
 
 @fn field(table: str, key: str) -> str {
     $prefix = str::format("\n{key}\t");
-    text::before(text::after(table, prefix), "\n")
+    string::before(string::after(table, prefix), "\n")
 }
 
 fn insert(table: str, key: str, value: str, path: str, line: i32, duplicate: str) -> str {
@@ -28,18 +31,25 @@ fn insert(table: str, key: str, value: str, path: str, line: i32, duplicate: str
 }
 
 fn read_header(line: str, path: str, number: i32) -> str {
-    ? !text::ends(line, "]") { invalid(path, number, "unterminated table header"); }
-    $body = text::after(line, "[");
-    $inside = text::before(body, "]").trim();
-    $name = text::after(inside, ".").trim();
+    ? !string::ends(line, "]") { invalid(path, number, "unterminated table header"); }
+    $body = string::after(line, "[");
+    $inside = string::before(body, "]").trim();
+    $name = string::after(inside, ".").trim();
     $section = inside;
-    ? inside.contains(".") && text::before(inside, ".").trim() == "target" && layout::is_name(name) {
+    ? inside.contains(".") && string::before(inside, ".").trim() == "target" && layout::is_name(name) {
         section = str::format("target.{name}");
-    }!? inside != "project" && inside != "lib" && inside != "dependencies" {
+    }!? inside != "project" && inside != "lib" && inside != "dependencies" && inside != "build" && inside != "workspace.members" {
         invalid(path, number, "unknown table");
     }
-    ? text::after(body, "]") != "" { invalid(path, number, "invalid table header"); }
+    ? string::after(body, "]") != "" { invalid(path, number, "invalid table header"); }
     section
+}
+
+fn workspace_ref(text: str) -> bool {
+    ? !string::starts(text, "{") || !string::ends(text, "}") { return false; }
+    $pair = string::slice(text, 1, text.byte_len() - 1);
+    pair.contains("=") && string::before(pair, "=").trim() == "workspace" &&
+        string::after(pair, "=").trim() == "true"
 }
 
 impl Manifest {
@@ -48,6 +58,10 @@ impl Manifest {
             ? .version != "" { invalid(path, line, "duplicate project version"); }
             ? value == "" { invalid(path, line, "expected a nonempty project version"); }
             .version = value;
+        }!? key == "namespace" {
+            ? .namespace != "" { invalid(path, line, "duplicate project namespace"); }
+            ? !layout::is_name(value) { invalid(path, line, "invalid project namespace"); }
+            .namespace = value;
         }!? key == "name" {
             ? .project != "" { invalid(path, line, "duplicate project name"); }
             ? !layout::is_name(value) { invalid(path, line, "invalid project name"); }
@@ -58,10 +72,19 @@ impl Manifest {
     }
 
     fn set_path(section: str, key: str, value: str, path: str, line: i32) {
-        ? value == "" || text::starts(value, "/") || !layout::cache_path_ok(value) {
+        ? section == "build" {
+            ? key != "target_dir" || .target_dir != "" || value == "" || !layout::cache_path_ok(value) {
+                invalid(path, line, "expected one nonempty target_dir in [build]");
+            }
+            .target_dir = value;
+            return;
+        }
+        ? value == "" || string::starts(value, "/") || !layout::cache_path_ok(value) {
             invalid(path, line, "expected a nonempty relative path");
         }
-        ? section == "dependencies" {
+        ? section == "workspace.members" {
+            .members = insert(.members, key, value, path, line, "duplicate workspace member");
+        }!? section == "dependencies" {
             .dependencies = insert(.dependencies, key, value, path, line, "duplicate dependency alias");
         }!? key == "source_dir" {
             .source_dirs = insert(.source_dirs, section, value, path, line, "duplicate source_dir");
@@ -70,7 +93,7 @@ impl Manifest {
             ? .library != "" { invalid(path, line, "duplicate library entry"); }
             .library = value;
         }! {
-            $target = text::after(section, ".");
+            $target = string::after(section, ".");
             ? key == "entry" {
                 .entries = insert(.entries, target, value, path, line, "duplicate target entry");
             }!? key == "native" {
@@ -82,12 +105,19 @@ impl Manifest {
     }
 
     fn validate(path: str, sections: str) {
+        ? sections.contains("\nworkspace.members\n") {
+            ? .members == "\n" { diagnostic::fail(str::format("{path}: workspace has no members")); }
+            ? sections != "\nworkspace.members\n" && sections != "\nbuild\nworkspace.members\n" && sections != "\nworkspace.members\nbuild\n" {
+                diagnostic::fail(str::format("{path}: workspace accepts [build] and [workspace.members]"));
+            }
+            return;
+        }
         ? .project == "" { diagnostic::fail(str::format("{path}: missing [project] name")); }
-        $left = text::after(sections, "\n");
+        $left = string::after(sections, "\n");
         * left != "" {
-            $header = text::before(left, "\n");
-            left = text::after(left, "\n");
-            ? text::starts(header, "target.") && field(.entries, text::after(header, ".")) == "" {
+            $header = string::before(left, "\n");
+            left = string::after(left, "\n");
+            ? string::starts(header, "target.") && field(.entries, string::after(header, ".")) == "" {
                 diagnostic::fail(str::format("{path}: missing [{header}] entry"));
             }
         }
@@ -96,7 +126,7 @@ impl Manifest {
 
 @fn parse(path: str, source: str) -> Manifest {
     ? source.contains("\0") { diagnostic::fail(str::format("{path}: invalid NUL character")); }
-    $package: Manifest = .{ project = "", version = "", library = "", source_dirs = "\n",
+    $package: Manifest = .{ project = "", namespace = "", version = "", library = "", members = "\n", target_dir = "", source_dirs = "\n",
         entries = "\n", native_sources = "\n", dependencies = "\n" };
     $remaining = source;
     $number = 0;
@@ -104,20 +134,27 @@ impl Manifest {
     $sections = "\n";
     * remaining != "" {
         number += 1;
-        $line = toml::trim_comment(text::before(remaining, "\n")).trim();
-        remaining = text::after(remaining, "\n");
+        $line = toml::trim_comment(string::before(remaining, "\n")).trim();
+        remaining = string::after(remaining, "\n");
         ? line == "" { continue; }
-        ? text::starts(line, "[") {
+        ? string::starts(line, "[") {
             section = read_header(line, path, number);
             ? sections.contains(str::format("\n{section}\n")) { invalid(path, number, "duplicate table"); }
             sections = str::format("{sections}{section}\n");
             continue;
         }
-        $key = text::before(line, "=").trim();
+        $key = string::before(line, "=").trim();
         ? !line.contains("=") || !layout::is_name(key) || section == "" {
             invalid(path, number, "expected a key and quoted value within a table");
         }
-        $value = toml::unquote(text::after(line, "=").trim());
+        $raw = string::after(line, "=").trim();
+        ? section == "dependencies" && string::starts(raw, "{") {
+            ? !workspace_ref(raw) { invalid(path, number, "expected { workspace = true }"); }
+            // Paths cannot contain tabs. A tab followed by the source line marks a workspace reference.
+            package.dependencies = insert(package.dependencies, key, str::format("\t{number}"), path, number, "duplicate dependency alias");
+            continue;
+        }
+        $value = toml::unquote(raw);
         ? section == "project" { package.set_project(key, value, path, number); }
         ! { package.set_path(section, key, value, path, number); }
     }
