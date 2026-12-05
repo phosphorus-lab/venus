@@ -1,6 +1,45 @@
 #stdlib::{file, io, path, process, string};
 #project;
 
+fn shell_word(text: str) -> str {
+    $safe = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_./-";
+    $i: usize = 0;
+    * i < text.byte_len() {
+        ? string::find_ascii(text, i, safe) != i {
+            $escaped = string::replace(text, "'", "'\\''");
+            return str::format("'{escaped}'");
+        }
+        i += 1;
+    }
+    text
+}
+
+fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
+    ? process::terminal_width(1) == 0 || process::env("TERM") == "dumb" {
+        io::writeln(str::format("Created {directory}"));
+        return;
+    }
+    $heading = "✦ Created";
+    ? process::env("NO_COLOR") == "" {
+        $esc = string::ascii_byte(27);
+        heading = str::format("{esc}[1;96m{heading}{esc}[0m");
+    }
+    $kind = lib ? { "Library" }! { "Application" };
+    io::writeln(str::format("{heading} {name}\n  {kind} · v{version} · src/{entry}"));
+
+    $command = process::arg(0);
+    ? command.contains("/") {
+        command = path::relative(file::absolute(directory), process::executable());
+        ? !command.contains("/") { command = str::format("./{command}"); }
+    }
+    ? string::find_control(directory, 0) < directory.byte_len() ||
+      string::find_control(command, 0) < command.byte_len() { return; }
+    $dir = shell_word(directory);
+    $venus = shell_word(command);
+    $action = lib ? { "check" }! { "run" };
+    io::writeln(str::format("\n  cd {dir}\n  {venus} {action}"));
+}
+
 @fn execute() {
     $lib = false;
     $path = "";
@@ -18,7 +57,8 @@
     $table = lib ? { "[lib]\nsource_dir = \"src\"" }! {
         str::format("[target.{name}]\nsource_dir = \"src\"\nentry = \"{entry}\"")
     };
-    $config = str::format("[project]\nname = \"{name}\"\nversion = \"0.0.1\"\n\n{table}\n");
+    $version = "0.0.1";
+    $config = str::format("[project]\nname = \"{name}\"\nversion = \"{version}\"\n\n{table}\n");
     $source = lib ? { "@fn identity(value: i32) -> i32 { value }\n" }! {
         str::format("#stdlib::io;\n\nfn main() {{\n    io::writeln(\"Hello from {name}!\");\n}}\n")
     };
@@ -37,5 +77,5 @@
         file::remove_dir(temp);
         process::exit(1);
     }
-    io::writeln(str::format("Created {path}"));
+    created(path, name, lib, entry, version);
 }

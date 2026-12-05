@@ -14,11 +14,11 @@ import termios
 VENUS = Path(__file__).resolve().parents[1] / "venus"
 
 
-def terminal_build(project, env, *args, columns=72):
+def terminal_command(project, env, command, columns=72):
     master, slave = pty.openpty()
     try:
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 24, columns, 0, 0))
-        child = subprocess.Popen([VENUS, "build", *args], cwd=project, env=env,
+        child = subprocess.Popen(command, cwd=project, env=env,
                                  stdout=slave, stderr=slave)
     finally:
         os.close(slave)
@@ -37,6 +37,30 @@ def terminal_build(project, env, *args, columns=72):
     finally:
         os.close(master)
     return child.wait(), b"".join(chunks)
+
+
+def terminal_build(project, env, *args, columns=72):
+    return terminal_command(project, env, [VENUS, "build", *args], columns)
+
+
+with tempfile.TemporaryDirectory() as temp:
+    root = Path(temp)
+    env = dict(os.environ, TERM="xterm", NO_COLOR="", PATH=f"{VENUS.parent}:{os.environ['PATH']}")
+    code, output = terminal_command(root, env, ["venus", "new", "eous"])
+    assert code == 0 and b"\x1b[1;96m" in output, output
+    assert b"Application" in output and b"v0.0.1" in output and b"src/main.vita" in output
+    assert output.endswith(b"  cd eous\r\n  venus run\r\n"), output
+
+    (root / "Dev's Space").mkdir()
+    code, output = terminal_command(root, dict(env, NO_COLOR="1"),
+                                    [VENUS, "new", "--lib", "Dev's Space/math"])
+    assert code == 0 and b"\x1b" not in output and b"src/lib.vita" in output, output
+    commands = output.decode().splitlines()[-2:]
+    assert commands[-1].endswith(" check"), commands
+    subprocess.run(["sh", "-ec", "\n".join(commands)], cwd=root, env=env, check=True)
+
+    result = subprocess.run([VENUS, "new", "plain"], cwd=root, capture_output=True, check=True)
+    assert result.stdout == b"Created plain\n" and not result.stderr
 
 
 with tempfile.TemporaryDirectory() as temp:
