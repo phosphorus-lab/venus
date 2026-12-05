@@ -1,4 +1,4 @@
-#stdlib::{file, io, path, process, text};
+#stdlib::{file, io, path, process, string};
 #project;
 
 @fn execute() {
@@ -8,7 +8,7 @@
     * i < process::argc() {
         $arg = process::arg(i);
         ? arg == "--lib" && !lib { lib = true; }
-        !? path == "" && !text::starts(arg, "-") { path = arg; }
+        !? path == "" && !string::starts(arg, "-") { path = arg; }
         ! { project::fail("usage: venus new [--lib] <directory>"); }
         i += 1;
     }

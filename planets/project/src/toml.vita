@@ -1,4 +1,4 @@
-#stdlib::{process, text};
+#stdlib::{process, string};
 
 fn fail(message: str) {
     process::error(str::format("venus: {message}"));
@@ -11,16 +11,16 @@ fn fail(message: str) {
     $quoted = false;
     $position: usize = 0;
     * position < length {
-        $next = text::find_ascii(text, position, "#\"\\");
+        $next = string::find_ascii(text, position, "#\"\\");
         ? next == length { return text; }
-        $character = text::slice(text, next, next + 1);
+        $character = string::slice(text, next, next + 1);
         position = next + 1;
         ? character == "\"" {
             quoted = !quoted;
         }
-        ? character == "#" && !quoted { return text::slice(text, 0, next); }
+        ? character == "#" && !quoted { return string::slice(text, 0, next); }
         ? character == "\\" && quoted && position < length {
-            ? text::find_ascii(text, position, "\"\\#") == position { position += 1; }
+            ? string::find_ascii(text, position, "\"\\#") == position { position += 1; }
         }
     }
     text
@@ -32,8 +32,8 @@ fn quote_escape(character: str) -> str {
     ? character == "\t" { return "\\t"; }
     ? character == "\n" { return "\\n"; }
     ? character == "\r" { return "\\r"; }
-    ? character == text::ascii_byte(8) { return "\\b"; }
-    ? character == text::ascii_byte(12) { return "\\f"; }
+    ? character == string::ascii_byte(8) { return "\\b"; }
+    ? character == string::ascii_byte(12) { return "\\f"; }
     fail("control character in quoted value");
     ""
 }
@@ -44,37 +44,37 @@ fn unquote_escape(character: str) -> str {
     ? character == "t" { return "\t"; }
     ? character == "n" { return "\n"; }
     ? character == "r" { return "\r"; }
-    ? character == "b" { return text::ascii_byte(8); }
-    text::ascii_byte(12)
+    ? character == "b" { return string::ascii_byte(8); }
+    string::ascii_byte(12)
 }
 
 @fn quote(text: str) -> str {
     $length = text.byte_len();
-    $mark = text::find_ascii(text, 0, "\"\\");
-    $control = text::find_control(text, 0);
+    $mark = string::find_ascii(text, 0, "\"\\");
+    $control = string::find_control(text, 0);
     ? mark == length && control == length { return str::format("\"{text}\""); }
     $position: usize = 0;
     $output = "";
     * position < length {
         $next = mark.min(control);
-        $chunk = text::slice(text, position, next);
+        $chunk = string::slice(text, position, next);
         ? next == length { return str::format("\"{output}{chunk}\""); }
-        $encoded = quote_escape(text::slice(text, next, next + 1));
+        $encoded = quote_escape(string::slice(text, next, next + 1));
         output = str::format("{output}{chunk}{encoded}");
         position = next + 1;
-        ? next == mark { mark = text::find_ascii(text, position, "\"\\"); }
-        ? next == control { control = text::find_control(text, position); }
+        ? next == mark { mark = string::find_ascii(text, position, "\"\\"); }
+        ? next == control { control = string::find_control(text, position); }
     }
     str::format("\"{output}\"")
 }
 
 @fn unquote(text: str) -> str {
     $length = text.byte_len();
-    ? length < 2 || text::find_ascii(text, 0, "\"") != 0 || text::find_ascii(text, length - 1, "\"") != length - 1 {
+    ? length < 2 || string::find_ascii(text, 0, "\"") != 0 || string::find_ascii(text, length - 1, "\"") != length - 1 {
         fail("expected a double-quoted value");
         return "";
     }
-    ? text::find_control(text, 0) != length {
+    ? string::find_control(text, 0) != length {
         fail("invalid character in quoted value");
         return "";
     }
@@ -82,13 +82,13 @@ fn unquote_escape(character: str) -> str {
     $position: usize = 1;
     $output = "";
     * position < end {
-        $next = text::find_ascii(text, position, "\"\\");
-        $chunk = text::slice(text, position, next);
+        $next = string::find_ascii(text, position, "\"\\");
+        $chunk = string::slice(text, position, next);
         ? next == end {
             ? position == 1 { return chunk; }
             return str::format("{output}{chunk}");
         }
-        ? text::slice(text, next, next + 1) == "\"" {
+        ? string::slice(text, next, next + 1) == "\"" {
             fail("invalid character in quoted value");
             return "";
         }
@@ -97,11 +97,11 @@ fn unquote_escape(character: str) -> str {
             fail("incomplete escape in quoted value");
             return "";
         }
-        ? text::find_ascii(text, escape, "btnfr\\\"") != escape {
+        ? string::find_ascii(text, escape, "btnfr\\\"") != escape {
             fail("unsupported escape in quoted value");
             return "";
         }
-        $decoded = unquote_escape(text::slice(text, escape, escape + 1));
+        $decoded = unquote_escape(string::slice(text, escape, escape + 1));
         output = str::format("{output}{chunk}{decoded}");
         position = escape + 1;
     }
