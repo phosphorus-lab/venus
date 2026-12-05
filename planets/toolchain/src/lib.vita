@@ -4,8 +4,8 @@
 
 @fn check_target(target) -> i32 {
     $vitac = compiler::locate();
-    ? target.library { return process::run(vitac, ["check", target.entry, "--lib"]); }
-    process::run(vitac, ["check", target.entry])
+    ? target.library { return process::run(vitac, ["check", target.entry, target.imports, "--lib"]); }
+    process::run(vitac, ["check", target.entry, target.imports])
 }
 
 @fn build_target(target, release: bool, directory: str) -> str {

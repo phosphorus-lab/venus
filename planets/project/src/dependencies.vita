@@ -1,20 +1,25 @@
-#stdlib::{file, path, string};
+#stdlib::{file, string};
 #diagnostic;
 #layout;
 #manifest;
 #targets;
 #workspace_members;
 
-fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> str {
+struct Graph { completed: str, rows: str }
+
+fn visit(root: str, package, ancestors: str, graph: Graph) -> Graph {
     ? !layout::cache_path_ok(root) { diagnostic::fail(str::format("unsupported project path: {root}")); }
     $marker = str::format("\n{root}\n");
     ? ancestors.contains(marker) { diagnostic::fail(str::format("dependency cycle at {root}")); }
-    ? completed.contains(marker) { return completed; }
+    ? graph.completed.contains(marker) { return graph; }
     $stack = str::format("{ancestors}{root}\n");
-    $visited = completed;
+    $result = graph;
     $rows = string::after(package.dependencies, "\n");
     $imports = "";
-    $workspace = workspace_members::find(root);
+    // Only workspace references need to search enclosing manifests.
+    $workspace = package.dependencies.contains("\t\t") ? { workspace_members::find(root) }! {
+        .{ root = "", members = "", alias = "", directory = "" }
+    };
     $workspace_root = workspace.root;
     * rows != "" {
         $row = string::before(rows, "\n");
@@ -38,46 +43,30 @@ fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> s
         ? !file::is_dir(path) { diagnostic::fail(str::format("missing dependency {alias}: {path}")); }
         $dep_root = file::absolute(path);
         $dep = manifest::load(dep_root);
-        visited = visit(dep_root, dep, stack, visited, publish);
+        result = visit(dep_root, dep, stack, result);
         $entry = targets::library(dep_root, dep);
-        imports = str::format("{imports}{alias}\t{entry}\n");
+        imports = str::format("{imports}{root}\t{alias}\t{entry}\n");
         ? dep.namespace != "" {
             $namespace = dep.namespace;
             $project = dep.project;
             $qualified = str::format("{namespace}::{project}");
-            ? str::format("\n{imports}").contains(str::format("\n{qualified}\t")) {
+            ? str::format("\n{imports}").contains(str::format("\n{root}\t{qualified}\t")) {
                 diagnostic::fail(str::format("duplicate dependency {qualified} in {root}"));
             }
-            imports = str::format("{imports}{qualified}\t{entry}\n");
+            imports = str::format("{imports}{root}\t{qualified}\t{entry}\n");
         }
     }
-    ? publish {
-        $target = layout::target_directory(root, package.target_dir);
-        $directory = target;
-        $legacy = file::exists(str::format("{root}/.venus/imports")) ||
-            file::exists(str::format("{root}/build/.venus/imports"));
-        ? workspace_root != "" {
-            target = layout::target_directory(workspace_root, workspace.directory);
-            $relative = path::relative(workspace_root, root);
-            directory = str::format("{target}/members/{relative}");
-            legacy = legacy || file::exists(str::format("{target}/.venus/members/{relative}/imports"));
-            legacy = legacy || file::exists(str::format("{workspace_root}/build/.venus/members/{relative}/imports"));
-        } ! {
-            legacy = legacy || file::exists(str::format("{target}/.venus/imports"));
-        }
-        $map = str::format("{directory}/imports.map");
-        ? file::exists(map) {
-            ? file::read(map) != imports { file::write(map, imports); }
-        }!? imports != "" || legacy {
-            layout::ensure_tree(directory);
-            file::write(map, imports);
-        }
-    }
-    str::format("{visited}{root}\n")
+    $rows_out = result.rows;
+    $visited = result.completed;
+    .{ completed = str::format("{visited}{root}\n"), rows = str::format("{rows_out}{root}\n{imports}") }
 }
 
-@fn sync(root: str, package) {
-    $canonical = file::absolute(root);
-    visit(canonical, package, "\n", "\n", false);
-    visit(canonical, package, "\n", "\n", true);
+@fn resolve(root: str, package) -> str {
+    $graph: Graph = .{ completed = "\n", rows = "" };
+    graph = visit(file::absolute(root), package, "\n", graph);
+    // Leave room under the host's per-argument limit. Large graphs are
+    // discovered from the same manifests by vitac, as in a standalone build.
+    $rows = graph.rows;
+    ? rows.byte_len() > 65536 { return "--manifest-imports"; }
+    str::format("--venus-imports={rows}")
 }

@@ -91,7 +91,7 @@ printf '%s\n' "Venus smoke tests passed"
 cd "$work/geometry"
 printf '\n[build]\ntarget_dir = "%s"\n' "$work/standalone output" >> venus.toml
 "$venus" check
-test -s "$work/standalone output/imports.map"
+test ! -e "$work/standalone output"
 (cd src && "${VITAC:-vitac}" check lib.vita --lib)
 cd "$work"
 
@@ -112,6 +112,8 @@ printf '\n[build]\ntarget_dir = "ignored-member-output"\n' >> math/venus.toml
 "$venus" build
 test ! -e build
 test ! -e "out/custom target/.venus"
+test ! -e "out/custom target/incremental"
+test -d "out/custom target/debug/incremental"
 test -s "out/custom target/debug/numbers.o"
 test -x "out/custom target/debug/hello"
 test "$(cat "out/custom target/debug/objects.list")" = "$PWD/out/custom target/debug/numbers.o"
@@ -143,22 +145,21 @@ test ! -e app/build && test ! -e 'libs/new math/build' && test ! -e 'libs/new ma
 test "$(cd app && "$venus" build inspect)" = "$shared/debug/hello--inspect"
 test "$(cd app && "$venus" run inspect)" = 42
 "$venus" build
-test "$(cat "$shared/members/app/imports.map")" = "$(printf 'numbers\t%s' "$PWD/libs/new math/src/lib.vita")"
+test ! -e "$shared/members"
 
-# Both direct compiler calls and Venus prefer the central map on an older checkout.
+# Both direct compiler calls and Venus ignore stale maps on an older checkout.
 mkdir -p app/build/.venus
 printf 'invalid old map\n' > app/build/.venus/imports
 (cd app/src && "${VITAC:-vitac}" check main.vita)
 (cd app/src && "$venus" check)
 grep -Fx "invalid old map" app/build/.venus/imports
 
-# Report missing members at the dependency declaration without publishing a broken map.
-cp "$shared/members/app/imports.map" expected-imports
+# Report missing members at the dependency declaration without generating build metadata.
 printf '%s\n' 'missing = { workspace = true }' >> app/venus.toml
 line=$(wc -l < app/venus.toml | tr -d ' ')
 if (cd app && "$venus" check) 2>err; then exit 1; fi
 grep -F "app/venus.toml:$line: no member named missing" err
-cmp expected-imports "$shared/members/app/imports.map"
+test ! -e "$shared/members"
 
 "$venus" new outsider
 test "$(cd outsider && "$venus" build)" = "$PWD/outsider/build/debug/outsider"

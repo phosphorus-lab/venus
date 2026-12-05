@@ -1,7 +1,0 @@
-#stdlib::file;
-#dependencies;
-#manifest;
-
-// Resolve the checkout's manifests before Venus itself has been built.
-$root = file::cwd();
-dependencies::sync(root, manifest::load(root));

@@ -56,14 +56,14 @@ fn invoke(vitac: str, label: str, done: i32, total: i32, args: str[]) -> i32 {
     // vitac writes into the progress relay's pipe, so use the parent terminal's color setting.
     $color = label != "" && process::terminal_width(2) > 0 ? { "--color=always" }! { "--color=auto" };
     $binary = target.library ? { str::format("{out}/{name}.o") }! { str::format("{out}/{name}") };
-    $cache = str::format("{build}/incremental/{profile}");
+    $cache = str::format("{out}/incremental");
     $status = 0;
     ? target.library {
-        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "-c", "--lib", "--incremental", cache, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, target.imports, flag, "-c", "--lib", "--incremental", cache, "-o", binary]);
     }!? target.native == "" {
-        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "--incremental", cache, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, target.imports, flag, "--incremental", cache, "-o", binary]);
     }! {
-        status = invoke(vitac, label, done, total, [log, color, target.entry, flag, "--incremental", cache, "--native-source", target.native, "-o", binary]);
+        status = invoke(vitac, label, done, total, [log, color, target.entry, target.imports, flag, "--incremental", cache, "--native-source", target.native, "-o", binary]);
     }
     ? status != 0 { process::exit(status); }
     binary

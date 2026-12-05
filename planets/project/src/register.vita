@@ -37,6 +37,6 @@ fn insert_dep(source: str, alias: str, path: str) -> str {
     $relative = path::relative(canonical, dep_root);
     $next = insert_dep(original, alias, relative);
     $candidate = manifest::parse(path, next);
-    dependencies::sync(canonical, candidate);
+    dependencies::resolve(canonical, candidate);
     file::write(path, next);
 }

@@ -20,6 +20,5 @@ if [ -z "${VITAC:-}" ]; then
 fi
 work=$(mktemp -d ./.bootstrap.XXXXXXXX)
 trap 'rm -rf -- "$work"' EXIT
-"$VITAC" run planets/project/src/bootstrap.vita
 "$VITAC" -O2 src/main.vita -o "$work/venus"
 mv -- "$work/venus" venus
