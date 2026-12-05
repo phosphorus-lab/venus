@@ -12,6 +12,12 @@ fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
+# Version belongs to the binary, even outside any project.
+version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' "$root/venus.toml")
+for flag in version --version -V; do
+    test "$("$venus" "$flag")" = "venus $version"
+done
+if "$venus" version extra; then exit 1; fi
 "$venus" new --lib units
 "$venus" new --lib geometry
 "$venus" new hello
@@ -85,7 +91,6 @@ entry = "main.vita"
 TOML
 printf '%s\n' '21 * 2' > legacy/main.vita
 (cd legacy && test "$("$venus" run)" = 42)
-printf '%s\n' "Venus smoke tests passed"
 
 # Standalone projects resolve direct dependencies through an absolute target directory.
 cd "$work/geometry"
@@ -188,3 +193,24 @@ printf '\n[target.extra]\nentry = "main.vita"\nsource_dir = "src"\n' >> owner/pe
 (cd owner/peer && "$venus" build extra)
 test "$("$work/owner/build/debug/child--extra")" = "Hello from child!"
 test "$("$work/owner/build/debug/peer--extra")" = "Hello from peer!"
+
+# Clean both profiles from a member, using the configured workspace output.
+cd "$work/workspace"
+sed -i '/^missing = /d' app/venus.toml
+test -x "$shared/debug/hello" && test -s "$shared/release/numbers.o"
+if (cd app/src && "$venus" clean hello); then exit 1; fi
+touch "$shared/keep.txt"
+(cd app/src && "$venus" clean)
+test ! -e "$shared/debug" && test ! -e "$shared/release"
+test -f "$shared/keep.txt" && test -f app/src/main.vita
+test "$("$venus" clean)" = "Nothing to clean"
+test "$("$venus" run hello)" = 42
+
+cd "$work/legacy"
+"$venus" clean
+test ! -e build && test -f main.vita
+test "$("$venus" clean)" = "Nothing to clean"
+printf '\n[build]\ntarget_dir = "."\n' >> venus.toml
+if "$venus" clean; then exit 1; fi
+test -f venus.toml && test -f main.vita
+printf '%s\n' "Venus smoke tests passed"

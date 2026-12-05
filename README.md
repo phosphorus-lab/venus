@@ -24,6 +24,7 @@ Build the companion Vita compiler first. Venus and its bootstrap script first us
 ```sh
 (cd ../vita && cargo build --offline -p vita-cli)
 ./bootstrap.sh
+./venus --version
 ./venus --help
 ./venus build --release
 ./build/release/venus --help
@@ -130,7 +131,7 @@ During an interactive `venus build`, the active planet appears beside a horizont
 
 Venus compiles the root and its dependencies into separate native objects. Targets built from the same project share a cache in `build/debug/incremental/` or `build/release/incremental/`. A repeat build resolves imports and validates cached inputs and outputs. When they match, Venus reuses the executable. After an edit, Vita rechecks the program and recompiles the objects whose generated code or native compile inputs changed, then relinks if needed. An API or generic specialization change can affect several planets.
 
-The cache is local to the build tree. Source files and manifests remain the inputs for future builds. Removing `build/` forces a clean build. Run `./tests/incremental.sh` after bootstrap to verify object reuse and linking with a three-planet project.
+The cache is local to the build tree. Source files and manifests remain the inputs for future builds. Run `venus clean` to remove both Venus build profiles and their incremental caches. From a listed member it cleans the shared workspace outputs. Other files at the top of `target_dir` are preserved. Run `./tests/incremental.sh` after bootstrap to verify object reuse and linking with a three-planet project.
 
 ## Manifest scope
 

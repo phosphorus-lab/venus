@@ -1,0 +1,49 @@
+#stdlib::{file, io, path, process, string};
+#project;
+
+fn remove_tree(directory: str) {
+    $status = process::run("rm", ["-rf", "--one-file-system", "--", directory]);
+    ? status != 0 { process::exit(status); }
+}
+
+// A configured target directory can also contain outputs from other tools.
+fn remove_if_empty(directory: str) {
+    $status = process::run("find", [directory, "-maxdepth", "0", "-type", "d", "-empty", "-delete"]);
+    ? status != 0 { process::exit(status); }
+}
+
+@fn execute() {
+    ? process::argc() != 2 { project::fail("usage: venus clean"); }
+    $root = project::root();
+    $directory = project::build_settings(root).directory;
+    ? !file::exists(directory) { io::writeln("Nothing to clean"); return; }
+    ? !file::is_dir(directory) { project::fail(str::format("target directory is not a directory: {directory}")); }
+    $base = file::absolute(directory);
+    ? base == "/" || base == root || string::starts(root, str::format("{base}/")) ||
+        file::is_file(path::join(base, "venus.toml")) {
+        project::fail(str::format("refusing to clean project directory: {base}"));
+    }
+    $removed = false;
+    $old = path::join(base, "incremental");
+    * $profile:["debug", "release"] {
+        $out = path::join(base, profile);
+        $cache = path::join(old, profile);
+        $legacy = file::is_file(path::join(cache, "build.lock")) && file::absolute(cache) == cache;
+        ? file::is_dir(out) && file::absolute(out) == out {
+            $lock = path::join(out, "incremental/build.lock");
+            ? legacy || (file::is_file(lock) && file::absolute(lock) == lock) {
+                remove_tree(out);
+                removed = true;
+            }! {
+                // A failed compile can leave an empty profile before the cache opens.
+                remove_if_empty(out);
+                ? !file::exists(out) { removed = true; }
+            }
+        }
+        ? legacy { remove_tree(cache); removed = true; }
+    }
+    ? !removed { io::writeln("Nothing to clean"); return; }
+    ? file::is_dir(old) { remove_if_empty(old); }
+    remove_if_empty(directory);
+    io::writeln(str::format("Cleaned {base}"));
+}

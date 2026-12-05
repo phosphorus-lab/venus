@@ -1,11 +1,14 @@
 #stdlib::{io, process};
 #build;
+#clean;
 #add;
 #new;
 #project;
 
 fn usage() {
     io::writeln("Venus — Vita project manager");
+    io::writeln("  venus version | --version | -V");
+    io::writeln("  venus clean");
     io::writeln("  venus new [--lib] <directory>");
     io::writeln("  venus add <project-directory>");
     io::writeln("  venus check [target-or-member]");
@@ -16,6 +19,11 @@ fn usage() {
 fn main() {
     $action = process::arg(1);
     ? action == "" || action == "--help" || action == "-h" { usage(); }
+    !? action == "version" || action == "--version" || action == "-V" {
+        ? process::argc() != 2 { project::fail("usage: venus version"); }
+        io::writeln("venus 0.0.1");
+    }
+    !? action == "clean" { clean::execute(); }
     !? action == "new" { new::execute(); }
     !? action == "add" { add::execute(); }
     !? action == "check" || action == "build" || action == "run" { build::execute(action); }
