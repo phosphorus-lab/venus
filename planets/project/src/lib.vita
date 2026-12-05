@@ -1,3 +1,5 @@
+#stdlib::{file, string};
+#workspace_members;
 #dependencies;
 #diagnostic;
 #layout;
@@ -10,8 +12,32 @@
 @fn fail(message: str) { diagnostic::fail(message); }
 @fn add_dependency(root: str, directory: str) { register::register(root, directory); }
 
+struct BuildSettings { members: str, directory: str, alias: str, member_path: str, default_name: str }
+
+@fn build_settings(root: str) -> BuildSettings {
+    $package = manifest::load(root);
+    $owner = root;
+    $dir = package.target_dir;
+    $alias = "";
+    $relative = "";
+    ? package.members == "\n" {
+        $workspace = workspace_members::find(file::absolute(root));
+        ? workspace.root != "" {
+            owner = workspace.root;
+            dir = workspace.directory;
+            alias = workspace.alias;
+            relative = manifest::field(workspace.members, alias);
+        }
+    }
+    ? dir == "" { dir = "build"; }
+    ? !string::starts(dir, "/") { dir = str::format("{owner}/{dir}"); }
+    .{ members = package.members, directory = dir, alias = alias, member_path = relative, default_name = package.project }
+}
+
 struct Target {
     name: str,
+    version: str,
+    display_path: str,
     entry: str,
     native: str,
     library: bool,
@@ -24,9 +50,25 @@ struct Target {
     ? name == "" { name = package.project; }
     ? requested == "" && !targets::has_target(package, name) {
         ? package.library == "" { diagnostic::fail("no default target; choose a target or declare a library"); }
-        return .{ name = name, entry = targets::library(root, package), native = "", library = true };
+        return .{ name = name, version = package.version, display_path = root, entry = targets::library(root, package), native = "", library = true };
     }
     $entry = targets::target(root, package, name);
     $native = check_only ? { "" }! { targets::native(root, package, name) };
-    .{ name = name, entry = entry, native = native, library = false }
+    .{ name = name, version = package.version, display_path = root, entry = entry, native = native, library = false }
+}
+
+struct LocalTarget { target: Target, directory: str }
+
+// The default target has the same artifact name from either workspace entry point.
+// Other named targets are scoped by member so unrelated executables cannot collide.
+@fn local_target(root: str, name: str, settings, check_only: bool) -> LocalTarget {
+    $target = resolve(root, name, check_only);
+    $directory = settings.directory;
+    $alias = settings.alias;
+    ? alias != "" {
+        target.display_path = settings.member_path;
+        ? target.name == settings.default_name { target.name = alias; }
+        ! { directory = str::format("{directory}/members/{alias}"); }
+    }
+    .{ target = target, directory = directory }
 }
