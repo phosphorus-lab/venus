@@ -51,6 +51,23 @@ with tempfile.TemporaryDirectory() as temp:
     assert b"Application" in output and b"v0.0.1" in output and b"src/main.vita" in output
     assert output.endswith(b"  cd eous\r\n  venus run\r\n"), output
 
+    main = root / "eous/src/main.vita"
+    main.write_text("// existing source\n")
+    code, output = terminal_command(root, env, ["venus", "new", "eous"])
+    assert code == 1 and b"\x1b[1;93m" in output and b"Already exists" in output, output
+    assert b"venus.toml" in output and output.endswith(b"  cd eous\r\n  venus check\r\n"), output
+    assert main.read_text() == "// existing source\n"
+    code, output = terminal_command(root, dict(env, NO_COLOR="1"), ["venus", "new", "eous"])
+    assert code == 1 and b"\x1b" not in output, output
+
+    (root / "folder").mkdir()
+    (root / "taken").write_text("keep")
+    for name, detail in [("folder", b"directory is already in use"), ("taken", b"file uses this name")]:
+        result = subprocess.run([VENUS, "new", name], cwd=root, capture_output=True, env=env)
+        assert result.returncode == 1 and not result.stdout
+        assert detail in result.stderr and b"venus check" not in result.stderr and b"\x1b" not in result.stderr
+    assert (root / "taken").read_text() == "keep"
+
     (root / "Dev's Space").mkdir()
     code, output = terminal_command(root, dict(env, NO_COLOR="1"),
                                     [VENUS, "new", "--lib", "Dev's Space/math"])

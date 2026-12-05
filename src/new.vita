@@ -14,30 +14,54 @@ fn shell_word(text: str) -> str {
     text
 }
 
-fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
-    ? process::terminal_width(1) == 0 || process::env("TERM") == "dumb" {
-        io::writeln(str::format("Created {directory}"));
-        return;
-    }
-    $heading = "✦ Created";
-    ? process::env("NO_COLOR") == "" {
-        $esc = string::ascii_byte(27);
-        heading = str::format("{esc}[1;96m{heading}{esc}[0m");
-    }
-    $kind = lib ? { "Library" }! { "Application" };
-    io::writeln(str::format("{heading} {name}\n  {kind} · v{version} · src/{entry}"));
+fn status_heading(label: str, color: str) -> str {
+    $heading = str::format("✦ {label}");
+    ? process::env("NO_COLOR") != "" { return heading; }
+    $esc = string::ascii_byte(27);
+    str::format("{esc}[1;{color}m{heading}{esc}[0m")
+}
 
+fn next_steps(directory: str, action: str) -> str {
     $command = process::arg(0);
     ? command.contains("/") {
         command = path::relative(file::absolute(directory), process::executable());
         ? !command.contains("/") { command = str::format("./{command}"); }
     }
     ? string::find_control(directory, 0) < directory.byte_len() ||
-      string::find_control(command, 0) < command.byte_len() { return; }
+      string::find_control(command, 0) < command.byte_len() { return ""; }
     $dir = shell_word(directory);
     $venus = shell_word(command);
+    str::format("\n\n  cd {dir}\n  {venus} {action}")
+}
+
+fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
+    ? process::terminal_width(1) == 0 || process::env("TERM") == "dumb" {
+        io::writeln(str::format("Created {directory}"));
+        return;
+    }
+    $heading = status_heading("Created", "96");
+    $kind = lib ? { "Library" }! { "Application" };
     $action = lib ? { "check" }! { "run" };
-    io::writeln(str::format("\n  cd {dir}\n  {venus} {action}"));
+    $hint = next_steps(directory, action);
+    io::writeln(str::format("{heading} {name}\n  {kind} · v{version} · src/{entry}{hint}"));
+}
+
+fn already_exists(directory: str) {
+    $heading = "Already exists";
+    ? process::terminal_width(2) > 0 && process::env("TERM") != "dumb" {
+        heading = status_heading(heading, "93");
+    }
+    $label = directory;
+    ? string::find_control(directory, 0) < directory.byte_len() { label = path::basename(directory); }
+    $detail = "A file uses this name. Choose another directory.";
+    ? file::is_dir(directory) {
+        detail = "This directory is already in use. Choose another directory.";
+        ? file::is_file(path::join(directory, "venus.toml")) {
+            $hint = next_steps(directory, "check");
+            detail = str::format("Existing Venus project · venus.toml{hint}");
+        }
+    }
+    project::fail(str::format("{heading} {label}\n  {detail}"));
 }
 
 @fn execute() {
@@ -62,7 +86,7 @@ fn created(directory: str, name: str, lib: bool, entry: str, version: str) {
     $source = lib ? { "@fn identity(value: i32) -> i32 { value }\n" }! {
         str::format("#stdlib::io;\n\nfn main() {{\n    io::writeln(\"Hello from {name}!\");\n}}\n")
     };
-    ? file::exists(path) { project::fail(str::format("destination already exists: {path}")); }
+    ? file::exists(path) { already_exists(path); }
     $temp = file::temp_dir(path::parent(path));
     file::create(str::format("{temp}/venus.toml"), config);
     $src = str::format("{temp}/src");
