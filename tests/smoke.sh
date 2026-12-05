@@ -84,6 +84,14 @@ printf '%s\n' '21 * 2' > legacy/main.vita
 (cd legacy && test "$("$venus" run)" = 42)
 printf '%s\n' "Venus smoke tests passed"
 
+# Standalone projects resolve direct dependencies through an absolute target directory.
+cd "$work/geometry"
+printf '\n[build]\ntarget_dir = "%s"\n' "$work/standalone output" >> venus.toml
+"$venus" check
+test -s "$work/standalone output/imports.map"
+(cd src && "${VITAC:-vitac}" check lib.vita --lib)
+cd "$work"
+
 # Workspace builds publish library objects in the configured target directory.
 mkdir "$work/workspace"
 cd "$work/workspace"
@@ -99,13 +107,16 @@ TOML
 printf '\n[build]\ntarget_dir = "ignored-member-output"\n' >> math/venus.toml
 "$venus" check
 "$venus" build
+test ! -e build
+test ! -e "out/custom target/.venus"
 test -s "out/custom target/debug/numbers.o"
 test -x "out/custom target/debug/hello"
-test "$(cat build/.venus/objects-debug)" = "$PWD/out/custom target/debug/numbers.o"
+test "$(cat "out/custom target/debug/objects.list")" = "$PWD/out/custom target/debug/numbers.o"
 test "$("$venus" run hello)" = 'Hello from app!'
 "$venus" build numbers --release
 test -s "out/custom target/release/numbers.o"
 test ! -e "out/custom target/release/hello"
+test ! -e "out/custom target/release/objects.list"
 if "$venus" build missing; then exit 1; fi
 
 # Resolve an opted-in dependency by its workspace alias at either entry point.
@@ -129,7 +140,7 @@ test ! -e app/build && test ! -e 'libs/new math/build' && test ! -e 'libs/new ma
 test "$(cd app && "$venus" build inspect)" = "$shared/members/hello/debug/inspect"
 test "$(cd app && "$venus" run inspect)" = 42
 "$venus" build
-test "$(cat build/.venus/members/app/imports)" = "$(printf 'numbers\t%s' "$PWD/libs/new math/src/lib.vita")"
+test "$(cat "$shared/members/app/imports.map")" = "$(printf 'numbers\t%s' "$PWD/libs/new math/src/lib.vita")"
 
 # Both direct compiler calls and Venus prefer the central map on an older checkout.
 mkdir -p app/build/.venus
@@ -139,12 +150,12 @@ printf 'invalid old map\n' > app/build/.venus/imports
 grep -Fx "invalid old map" app/build/.venus/imports
 
 # Report missing members at the dependency declaration without publishing a broken map.
-cp build/.venus/members/app/imports expected-imports
+cp "$shared/members/app/imports.map" expected-imports
 printf '%s\n' 'missing = { workspace = true }' >> app/venus.toml
 line=$(wc -l < app/venus.toml | tr -d ' ')
 if (cd app && "$venus" check) 2>err; then exit 1; fi
 grep -F "app/venus.toml:$line: no member named missing" err
-cmp expected-imports build/.venus/members/app/imports
+cmp expected-imports "$shared/members/app/imports.map"
 
 "$venus" new outsider
 test "$(cd outsider && "$venus" build)" = "$PWD/outsider/build/debug/outsider"
