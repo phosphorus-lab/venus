@@ -140,7 +140,7 @@ test "$(cd app/src && "$venus" build)" = "$shared/debug/hello"
 test "$("$shared/debug/hello")" = 42
 test "$(cd 'libs/new math/src' && "$venus" build --release)" = "$shared/release/numbers.o"
 test ! -e app/build && test ! -e 'libs/new math/build' && test ! -e 'libs/new math/ignored-member-output'
-test "$(cd app && "$venus" build inspect)" = "$shared/members/hello/debug/inspect"
+test "$(cd app && "$venus" build inspect)" = "$shared/debug/hello--inspect"
 test "$(cd app && "$venus" run inspect)" = 42
 "$venus" build
 test "$(cat "$shared/members/app/imports.map")" = "$(printf 'numbers\t%s' "$PWD/libs/new math/src/lib.vita")"
@@ -169,3 +169,21 @@ grep -F "no enclosing workspace lists this project" err
 sed -i 's/workspace = true/workspace = false/' outsider/venus.toml
 if (cd outsider && "$venus" check) 2>err; then exit 1; fi
 grep -F "expected { workspace = true }" err
+
+# A project can also own a workspace and still build as a direct dependency.
+cd "$work"
+"$venus" new --lib owner
+(cd owner && "$venus" new child)
+printf '\n[workspace.members]\nchild = "child"\n' >> owner/venus.toml
+printf '\n[target.extra]\nentry = "main.vita"\nsource_dir = "src"\n' >> owner/child/venus.toml
+(cd owner && "$venus" build)
+test -s owner/build/debug/owner.o
+(cd owner/child && "$venus" build extra)
+test -x owner/build/debug/child--extra
+test ! -e owner/build/members/child/debug
+(cd owner && "$venus" new peer)
+printf 'peer = "peer"\n' >> owner/venus.toml
+printf '\n[target.extra]\nentry = "main.vita"\nsource_dir = "src"\n' >> owner/peer/venus.toml
+(cd owner/peer && "$venus" build extra)
+test "$("$work/owner/build/debug/child--extra")" = "Hello from child!"
+test "$("$work/owner/build/debug/peer--extra")" = "Hello from peer!"

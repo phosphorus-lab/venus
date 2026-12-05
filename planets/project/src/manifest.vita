@@ -107,10 +107,12 @@ impl Manifest {
     fn validate(path: str, sections: str) {
         ? sections.contains("\nworkspace.members\n") {
             ? .members == "\n" { diagnostic::fail(str::format("{path}: workspace has no members")); }
-            ? sections != "\nworkspace.members\n" && sections != "\nbuild\nworkspace.members\n" && sections != "\nworkspace.members\nbuild\n" {
-                diagnostic::fail(str::format("{path}: workspace accepts [build] and [workspace.members]"));
+            ? !sections.contains("\nproject\n") {
+                ? sections != "\nworkspace.members\n" && sections != "\nbuild\nworkspace.members\n" && sections != "\nworkspace.members\nbuild\n" {
+                    diagnostic::fail(str::format("{path}: workspace accepts [build] and [workspace.members]"));
+                }
+                return;
             }
-            return;
         }
         ? .project == "" { diagnostic::fail(str::format("{path}: missing [project] name")); }
         $left = string::after(sections, "\n");

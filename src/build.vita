@@ -28,7 +28,7 @@ fn options(action: str) -> Options {
     $args = options(action);
     $root = project::root();
     $settings = project::build_settings(root);
-    ? settings.members != "\n" { workspace::execute(root, settings.members, settings.directory, action, args.target, args.release, args.forward_from, live, start); return; }
+    ? settings.members != "\n" && settings.default_name == "" { workspace::execute(root, settings.members, settings.directory, action, args.target, args.release, args.forward_from, live, start); return; }
     $local = project::local_target(root, args.target, settings, action == "check");
     $target = local.target;
     ? action == "check" { process::exit(toolchain::check_target(target)); }
