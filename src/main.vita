@@ -8,9 +8,9 @@ fn usage() {
     io::writeln("Venus — Vita project manager");
     io::writeln("  venus new [--lib] <directory>");
     io::writeln("  venus add <project-directory>");
-    io::writeln("  venus check [target]");
-    io::writeln("  venus build [target] [--release]");
-    io::writeln("  venus run [target] [--release] [-- program-arguments...]");
+    io::writeln("  venus check [target-or-member]");
+    io::writeln("  venus build [target-or-member] [--release]");
+    io::writeln("  venus run [target-or-member] [--release] [-- program-arguments...]");
 }
 
 fn main() {

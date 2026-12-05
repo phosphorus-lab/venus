@@ -1,4 +1,6 @@
-#stdlib::{io, process};
+#stdlib::{io, process, time};
+#workspace;
+#progress;
 #toolchain;
 #project;
 
@@ -21,11 +23,22 @@ fn options(action: str) -> Options {
 }
 
 @fn execute(action: str) {
+    $live = action == "build" && progress::interactive();
+    $start: i64 = live ? { time::monotonic_ns() }! { 0 };
     $args = options(action);
     $root = project::root();
-    ? action == "check" { process::exit(toolchain::check(root, args.target)); }
+    $settings = project::build_settings(root);
+    ? settings.members != "\n" { workspace::execute(root, settings.members, settings.directory, action, args.target, args.release, args.forward_from, live, start); return; }
+    $local = project::local_target(root, args.target, settings, action == "check");
+    $target = local.target;
+    ? action == "check" { process::exit(toolchain::check_target(target)); }
     ? action == "run" {
-        process::exit(toolchain::run(root, args.target, args.release, args.forward_from));
+        process::exit(toolchain::run_target(target, args.release, args.forward_from, local.directory));
     }
-    io::writeln(toolchain::build(root, args.target, args.release));
+    ? live {
+        toolchain::build_with_progress(target, args.release, local.directory, progress::label(target.name), 0, 1);
+        progress::finished(args.release, 1, start);
+    }! {
+        io::writeln(toolchain::build_target(target, args.release, local.directory));
+    }
 }

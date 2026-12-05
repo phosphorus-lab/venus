@@ -1,0 +1,35 @@
+#stdlib::{process, string, time};
+
+@fn interactive() -> bool {
+    process::terminal_width(1) > 0 && process::terminal_width(2) > 0 && process::env("TERM") != "dumb"
+}
+
+@fn label(name: str) -> str {
+    ? process::terminal_width(2) < 40 { return name; }
+    // Planet identifiers are ASCII, so each byte occupies one terminal column.
+    $field = name;
+    ? field.byte_len() > 12 { $short = string::slice(field, 0, 11); field = str::format("{short}~"); }
+    * field.byte_len() < 12 { field = str::format("{field} "); }
+    str::format("Orbiting  {field}")
+}
+
+fn elapsed(start: i64) -> str {
+    $ms = (time::monotonic_ns() - start) / 1000000;
+    ? ms < 1000 { return str::format("{ms}ms"); }
+    $seconds = ms / 1000;
+    $hundredths = (ms % 1000) / 10;
+    $pad = hundredths < 10 ? { "0" }! { "" };
+    str::format("{seconds}.{pad}{hundredths}s")
+}
+
+@fn finished(release: bool, total: i32, start: i64) {
+    $duration = elapsed(start);
+    $profile = release ? { "release" }! { "debug" };
+    $unit = total == 1 ? { "target" }! { "targets" };
+    $heading = "Ready";
+    ? process::env("NO_COLOR") == "" {
+        $esc = string::ascii_byte(27);
+        heading = str::format("{esc}[1;92mReady{esc}[0m");
+    }
+    process::error(str::format("       {heading} {profile} · {total}/{total} {unit} · {duration}"));
+}

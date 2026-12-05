@@ -1,0 +1,57 @@
+#stdlib::{file, io, process, string};
+#project;
+#progress;
+#toolchain;
+
+fn member_count(members: str) -> i32 {
+    $rows = string::after(members, "\n");
+    $count = 0;
+    * rows != "" {
+        count += 1;
+        rows = string::after(rows, "\n");
+    }
+    count
+}
+
+@fn execute(root: str, members: str, directory: str, action: str, selected: str, release: bool, forward_from: i32, live: bool, start: i64) {
+    ? action == "run" && selected == "" { project::fail("choose an executable workspace member"); }
+    $rows = string::after(members, "\n");
+    $total = live && selected == "" ? { member_count(members) }! { 1 };
+    $done = 0;
+    $outputs = "";
+    $found = false;
+    * rows != "" {
+        $row = string::before(rows, "\n");
+        rows = string::after(rows, "\n");
+        $alias = string::before(row, "\t");
+        ? selected != "" && selected != alias { continue; }
+        found = true;
+        $relative = string::after(row, "\t");
+        $member = file::absolute(str::format("{root}/{relative}"));
+        $target = project::resolve(member, "", action == "check");
+        target.name = alias;
+        target.display_path = relative;
+        ? action == "check" {
+            $status = toolchain::check_target(target);
+            ? status != 0 { process::exit(status); }
+        }!? action == "run" {
+            process::exit(toolchain::run_target(target, release, forward_from, directory));
+        }! {
+            $label = live ? { progress::label(alias) }! { "" };
+            $output = toolchain::build_with_progress(target, release, directory, label, done, total);
+            done += 1;
+            ? !live { io::writeln(output); }
+            ? target.library { outputs = str::format("{outputs}{output}\n"); }
+        }
+    }
+    ? !found { project::fail("unknown workspace member"); }
+    ? action == "build" && selected == "" {
+        file::ensure_dir(str::format("{root}/build"));
+        $metadata = str::format("{root}/build/.venus");
+        file::ensure_dir(metadata);
+        $profile = release ? { "release" }! { "debug" };
+        $index = str::format("{metadata}/objects-{profile}");
+        ? !file::exists(index) || file::read(index) != outputs { file::write(index, outputs); }
+    }
+    ? live { progress::finished(release, done, start); }
+}
