@@ -19,7 +19,7 @@ The path points to the directory containing the other planet’s manifest. Its `
 
 ## Bootstrap
 
-Build the companion Vita compiler first. The bootstrap script uses either an installed `vitac`, a `VITAC` environment variable pointing to the compiler, or a sibling `../vita` checkout.
+Build the companion Vita compiler first. Venus and its bootstrap script first use `VITAC` if set, then search `PATH` for `vitac`. In a sibling Vita checkout they prefer `target/release/vitac` and fall back to `target/debug/vitac`. This order applies to both debug and release builds of your project.
 
 ```sh
 (cd ../vita && cargo build --offline -p vita-cli)
@@ -29,7 +29,7 @@ Build the companion Vita compiler first. The bootstrap script uses either an ins
 ./build/release/venus --help
 ```
 
-From a clean checkout, the bootstrap runs the project planet’s dependency resolver with `vitac`, then compiles the root executable as `./venus`. Put it on your PATH to run the commands below. Venus chooses the compiler from `VITAC`, then PATH, then the adjacent Vita development checkout. Set `CC` to choose the native C compiler.
+From a clean checkout, the bootstrap runs the project planet’s dependency resolver with `vitac`, then compiles the root executable as `./venus`. Put it on your PATH to run the commands below. Set `CC` to choose the native C compiler.
 
 ## A first project
 

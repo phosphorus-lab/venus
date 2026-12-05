@@ -7,11 +7,14 @@
     $installed = process::which("vitac");
     ? installed != "" { return installed; }
     // A source checkout can live beside the Vita checkout that bootstrapped it.
-    $dir = path::parent(process::executable());
-    * dir != path::parent(dir) {
-        $candidate = str::format("{dir}/../vita/target/debug/vitac");
-        ? file::is_file(candidate) { return file::absolute(candidate); }
-        dir = path::parent(dir);
+    $start = path::parent(process::executable());
+    * $profile:["release", "debug"] {
+        $dir = start;
+        * dir != path::parent(dir) {
+            $candidate = process::which(str::format("{dir}/../vita/target/{profile}/vitac"));
+            ? candidate != "" { return candidate; }
+            dir = path::parent(dir);
+        }
     }
     project::fail("cannot find vitac; set VITAC or add vitac to PATH");
     ""

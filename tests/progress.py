@@ -89,7 +89,7 @@ with tempfile.TemporaryDirectory() as temp:
     assert code == 0 and b"beta.o" in output and b"\x1b" not in output, output
 
     # A real compiler reports work per unit. Completed lines survive subsequent frames.
-    real = dict(env, VITAC=os.environ.get("VITAC", str(VENUS.parent.parent / "vita/target/debug/vitac")))
+    real = dict(env, VITAC=os.environ.get("VITAC", ""))
     code, cold = terminal_build(root, real)
     assert code == 0, cold
     assert cold.index(b"Built alpha v1.2.3 (alpha)\r\n") < cold.index(b"Orbiting  beta") < cold.index(b"Built beta (beta)\r\n"), cold

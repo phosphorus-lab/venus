@@ -2,10 +2,6 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 venus=$root/venus
-if [ -z "${VITAC:-}" ] && ! command -v vitac >/dev/null 2>&1; then
-    VITAC="$root/../vita/target/debug/vitac"
-    export VITAC
-fi
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"

@@ -5,7 +5,17 @@ if [ -z "${VITAC:-}" ]; then
     if command -v vitac >/dev/null 2>&1; then
         VITAC=vitac
     else
-        VITAC=../vita/target/debug/vitac
+        for profile in release debug; do
+            candidate=../vita/target/$profile/vitac
+            if [ -f "$candidate" ] && [ -x "$candidate" ]; then
+                VITAC=$candidate
+                break
+            fi
+        done
+        if [ -z "${VITAC:-}" ]; then
+            echo 'cannot find vitac; set VITAC or add vitac to PATH' >&2
+            exit 1
+        fi
     fi
 fi
 work=$(mktemp -d ./.bootstrap.XXXXXXXX)

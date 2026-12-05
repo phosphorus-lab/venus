@@ -3,7 +3,10 @@ set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 venus=$root/venus
 if [ -z "${VITAC:-}" ] && ! command -v vitac >/dev/null 2>&1; then
-    VITAC="$root/../vita/target/debug/vitac"
+    for profile in release debug; do
+        VITAC="$root/../vita/target/$profile/vitac"
+        if [ -f "$VITAC" ] && [ -x "$VITAC" ]; then break; fi
+    done
     export VITAC
 fi
 work=$(mktemp -d)
