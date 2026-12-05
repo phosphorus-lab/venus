@@ -1,8 +1,9 @@
-#stdlib::{file, text};
+#stdlib::{file, path, string};
 #diagnostic;
 #layout;
 #manifest;
 #targets;
+#workspace_members;
 
 fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> str {
     ? !layout::cache_path_ok(root) { diagnostic::fail(str::format("unsupported project path: {root}")); }
@@ -11,30 +12,58 @@ fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> s
     ? completed.contains(marker) { return completed; }
     $stack = str::format("{ancestors}{root}\n");
     $visited = completed;
-    $rows = text::after(package.dependencies, "\n");
+    $rows = string::after(package.dependencies, "\n");
     $imports = "";
+    $workspace = workspace_members::find(root);
+    $workspace_root = workspace.root;
     * rows != "" {
-        $row = text::before(rows, "\n");
-        rows = text::after(rows, "\n");
-        $alias = text::before(row, "\t");
-        $relative = text::after(row, "\t");
+        $row = string::before(rows, "\n");
+        rows = string::after(rows, "\n");
+        $alias = string::before(row, "\t");
+        $relative = string::after(row, "\t");
         $path = str::format("{root}/{relative}");
+        ? string::starts(relative, "\t") {
+            $line = string::after(relative, "\t");
+            $location = str::format("{root}/venus.toml:{line}");
+            ? workspace_root == "" { diagnostic::fail(str::format("{location}: no enclosing workspace lists this project as a member")); }
+            $member = manifest::field(workspace.members, alias);
+            ? member == "" {
+                diagnostic::fail(str::format("{location}: no member named {alias} in {workspace_root}/venus.toml"));
+            }
+            path = str::format("{workspace_root}/{member}");
+            ? !file::is_dir(path) {
+                diagnostic::fail(str::format("{location}: missing workspace member {alias}: {path}"));
+            }
+        }
         ? !file::is_dir(path) { diagnostic::fail(str::format("missing dependency {alias}: {path}")); }
         $dep_root = file::absolute(path);
         $dep = manifest::load(dep_root);
         visited = visit(dep_root, dep, stack, visited, publish);
         $entry = targets::library(dep_root, dep);
         imports = str::format("{imports}{alias}\t{entry}\n");
+        ? dep.namespace != "" {
+            $namespace = dep.namespace;
+            $project = dep.project;
+            $qualified = str::format("{namespace}::{project}");
+            ? str::format("\n{imports}").contains(str::format("\n{qualified}\t")) {
+                diagnostic::fail(str::format("duplicate dependency {qualified} in {root}"));
+            }
+            imports = str::format("{imports}{qualified}\t{entry}\n");
+        }
     }
     ? publish {
         $build = str::format("{root}/build");
-        $directory = str::format("{build}/.venus");
+        $local = str::format("{build}/.venus");
+        $directory = local;
+        ? workspace_root != "" {
+            $relative = path::relative(workspace_root, root);
+            directory = str::format("{workspace_root}/build/.venus/members/{relative}");
+        }
         $map = str::format("{directory}/imports");
         ? file::exists(map) {
             ? file::read(map) != imports { file::write(map, imports); }
-        }!? imports != "" || file::exists(str::format("{root}/.venus/imports")) {
-            file::ensure_dir(build);
-            file::ensure_dir(directory);
+        }!? imports != "" || file::exists(str::format("{root}/.venus/imports")) || (workspace_root != "" && file::exists(str::format("{local}/imports"))) {
+            layout::ensure_tree(directory);
             file::write(map, imports);
         }
     }

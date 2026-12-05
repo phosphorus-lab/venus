@@ -1,4 +1,4 @@
-#stdlib::{file, path, text};
+#stdlib::{file, path, string};
 #dependencies;
 #diagnostic;
 #layout;
@@ -11,11 +11,11 @@ fn insert_dep(source: str, alias: str, path: str) -> str {
     $remaining = source;
     $prefix = "";
     * remaining != "" {
-        $line = text::before(remaining, "\n");
-        remaining = text::after(remaining, "\n");
+        $line = string::before(remaining, "\n");
+        remaining = string::after(remaining, "\n");
         prefix = str::format("{prefix}{line}\n");
         $clean = toml::trim_comment(line).trim();
-        ? text::starts(clean, "[") && text::before(text::after(clean, "["), "]").trim() == "dependencies" {
+        ? string::starts(clean, "[") && string::before(string::after(clean, "["), "]").trim() == "dependencies" {
             return str::format("{prefix}{addition}{remaining}");
         }
     }

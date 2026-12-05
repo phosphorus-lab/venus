@@ -1,0 +1,31 @@
+#stdlib::{file, path, string};
+#layout;
+#manifest;
+
+struct Workspace { root: str, members: str, alias: str, directory: str }
+
+// Only inherit from an enclosing workspace that explicitly lists this project.
+@fn find(project: str) -> Workspace {
+    $dir = project;
+    * {
+        $parent = path::parent(dir);
+        ? parent == dir { break; }
+        dir = parent;
+        $filename = layout::manifest_path(dir);
+        ? !file::is_file(filename) { continue; }
+        $source = file::read(filename);
+        ? !source.contains("workspace.members") { continue; }
+        $package = manifest::parse(filename, source);
+        $rows = string::after(package.members, "\n");
+        * rows != "" {
+            $row = string::before(rows, "\n");
+            rows = string::after(rows, "\n");
+            $relative = string::after(row, "\t");
+            $member = str::format("{dir}/{relative}");
+            ? file::is_dir(member) && file::absolute(member) == project {
+                return .{ root = dir, members = package.members, alias = string::before(row, "\t"), directory = package.target_dir };
+            }
+        }
+    }
+    .{ root = "", members = "", alias = "", directory = "" }
+}

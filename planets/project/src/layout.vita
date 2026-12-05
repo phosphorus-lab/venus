@@ -1,4 +1,4 @@
-#stdlib::{file, path, text};
+#stdlib::{file, path, string};
 #diagnostic;
 
 @fn root() -> str {
@@ -19,10 +19,10 @@
     $letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
     $allowed = str::format("{letters}0123456789");
     $size = name.byte_len();
-    ? size == 0 || text::find_ascii(name, 0, letters) != 0 { return false; }
+    ? size == 0 || string::find_ascii(name, 0, letters) != 0 { return false; }
     $i: usize = 1;
     * i < size {
-        ? text::find_ascii(name, i, allowed) != i { return false; }
+        ? string::find_ascii(name, i, allowed) != i { return false; }
         i += 1;
     }
     true
@@ -31,4 +31,11 @@
 @fn cache_path_ok(path: str) -> bool {
     !path.contains("\n") && !path.contains("\r") &&
         !path.contains("\t")
+}
+
+@fn ensure_tree(directory: str) {
+    ? file::is_dir(directory) { return; }
+    $parent = path::parent(directory);
+    ? parent != directory { ensure_tree(parent); }
+    file::ensure_dir(directory);
 }
