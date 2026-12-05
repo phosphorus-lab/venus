@@ -1,0 +1,31 @@
+#stdlib::{io, process};
+#toolchain;
+#project;
+
+struct Options { target: str, release: bool, forward_from: i32 }
+
+fn options(action: str) -> Options {
+    $target = "";
+    $release = false;
+    $forward_from = process::argc();
+    $i = 2;
+    * i < process::argc() {
+        $arg = process::arg(i);
+        ? arg == "--" && action == "run" { forward_from = i + 1; break; }
+        !? arg == "--release" && action != "check" { release = true; }
+        !? target == "" && project::is_name(arg) { target = arg; }
+        ! { project::fail(str::format("unexpected argument to {action}: {arg}")); }
+        i += 1;
+    }
+    .{ target = target, release = release, forward_from = forward_from }
+}
+
+@fn execute(action: str) {
+    $args = options(action);
+    $root = project::root();
+    ? action == "check" { process::exit(toolchain::check(root, args.target)); }
+    ? action == "run" {
+        process::exit(toolchain::run(root, args.target, args.release, args.forward_from));
+    }
+    io::writeln(toolchain::build(root, args.target, args.release));
+}

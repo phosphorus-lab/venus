@@ -1,0 +1,42 @@
+#stdlib::{file, path, text};
+#dependencies;
+#diagnostic;
+#layout;
+#manifest;
+#toml;
+
+fn insert_dep(source: str, alias: str, path: str) -> str {
+    $quoted = toml::quote(path);
+    $addition = str::format("{alias} = {quoted}\n");
+    $remaining = source;
+    $prefix = "";
+    * remaining != "" {
+        $line = text::before(remaining, "\n");
+        remaining = text::after(remaining, "\n");
+        prefix = str::format("{prefix}{line}\n");
+        $clean = toml::trim_comment(line).trim();
+        ? text::starts(clean, "[") && text::before(text::after(clean, "["), "]").trim() == "dependencies" {
+            return str::format("{prefix}{addition}{remaining}");
+        }
+    }
+    str::format("{prefix}\n[dependencies]\n{addition}")
+}
+
+@fn register(root: str, dep: str) {
+    $canonical = file::absolute(root);
+    file::lock_directory(canonical);
+    $dep_root = file::absolute(dep);
+    $dep_manifest = manifest::load(dep_root);
+    $alias = dep_manifest.project;
+    $path = layout::manifest_path(canonical);
+    $original = file::read(path);
+    $package = manifest::parse(path, original);
+    ? manifest::field(package.dependencies, alias) != "" {
+        diagnostic::fail(str::format("dependency alias already exists: {alias}"));
+    }
+    $relative = path::relative(canonical, dep_root);
+    $next = insert_dep(original, alias, relative);
+    $candidate = manifest::parse(path, next);
+    dependencies::sync(canonical, candidate);
+    file::write(path, next);
+}

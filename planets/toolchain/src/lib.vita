@@ -1,0 +1,22 @@
+#stdlib::process;
+#project;
+#compiler;
+
+@fn check(root: str, name: str) -> i32 {
+    $target = project::resolve(root, name, true);
+    $vitac = compiler::locate();
+    ? target.library { return process::run(vitac, ["check", target.entry, "--lib"]); }
+    process::run(vitac, ["check", target.entry])
+}
+
+@fn build(root: str, name: str, release: bool) -> str {
+    $target = project::resolve(root, name, false);
+    compiler::compile(root, target, release, compiler::locate())
+}
+
+@fn run(root: str, name: str, release: bool, forward_from: i32) -> i32 {
+    $target = project::resolve(root, name, false);
+    ? target.library { project::fail("a library cannot be run; choose an executable target"); }
+    $binary = compiler::compile(root, target, release, compiler::locate());
+    process::run_forwarded(binary, forward_from)
+}

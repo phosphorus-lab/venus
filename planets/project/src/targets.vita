@@ -1,0 +1,50 @@
+#stdlib::{file, path};
+#layout;
+#manifest;
+#diagnostic;
+
+fn checked_path(root: str, relative: str, kind: str) -> str {
+    $path = str::format("{root}/{relative}");
+    ? !file::is_file(path) { diagnostic::fail(str::format("{kind} does not exist or is not a file: {path}")); }
+    $resolved = file::absolute(path);
+    ? !layout::cache_path_ok(resolved) { diagnostic::fail(str::format("unsupported path: {resolved}")); }
+    $owner = file::absolute(root);
+    $directory = path::parent(resolved);
+    * directory != owner {
+        $parent = path::parent(directory);
+        ? directory == parent || file::is_file(layout::manifest_path(directory)) {
+            diagnostic::fail(str::format("{kind} is outside the owning project: {resolved}"));
+        }
+        directory = parent;
+    }
+    resolved
+}
+
+@fn has_target(package, name: str) -> bool {
+    layout::is_name(name) && manifest::field(package.entries, name) != ""
+}
+
+fn source_entry(root: str, source_dir: str, entry: str, kind: str) -> str {
+    ? source_dir == "" { return checked_path(root, entry, kind); }
+    checked_path(root, str::format("{source_dir}/{entry}"), kind)
+}
+
+@fn target(root: str, package, name: str) -> str {
+    ? !layout::is_name(name) { diagnostic::fail(str::format("invalid target name: {name}")); }
+    $entry = manifest::field(package.entries, name);
+    ? entry == "" { diagnostic::fail(str::format("unknown target: {name}")); }
+    source_entry(root, manifest::field(package.source_dirs, str::format("target.{name}")), entry, "target entry")
+}
+
+@fn native(root: str, package, name: str) -> str {
+    ? !layout::is_name(name) { diagnostic::fail(str::format("invalid target name: {name}")); }
+    $entry = manifest::field(package.native_sources, name);
+    ? entry == "" { return ""; }
+    checked_path(root, entry, "native source")
+}
+
+@fn library(root: str, package) -> str {
+    $entry = package.library;
+    ? entry == "" { diagnostic::fail(str::format("{root}/venus.toml: missing [lib] entry")); }
+    source_entry(root, manifest::field(package.source_dirs, "lib"), entry, "library entry")
+}

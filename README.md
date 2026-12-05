@@ -1,0 +1,113 @@
+# Venus
+
+Venus manages Vita projects on x86-64 GNU/Linux. Venus is built from three planets. Each planet has a `venus.toml` and a `src/` directory.
+
+| Planet | Source | Responsibility |
+| --- | --- | --- |
+| `venus` | `src/` | CLI commands, argument parsing and project scaffolding |
+| `project` | `planets/project/src/` | Read manifests, resolve targets, register dependencies and publish import maps |
+| `toolchain` | `planets/toolchain/src/` | Check and build targets with the Vita compiler |
+
+The root executable imports `project` and `toolchain`. The toolchain also imports its sibling through its own manifest:
+
+```toml
+[dependencies]
+project = "../project"
+```
+
+The path points to the directory containing the other planet’s manifest. Its `[lib]` table specifies the source entry. Use `venus check` in a library planet to check it on its own.
+
+## Bootstrap
+
+Build the companion Vita compiler first. The bootstrap script uses either an installed `vitac`, a `VITAC` environment variable pointing to the compiler, or a sibling `../vita` checkout.
+
+```sh
+(cd ../vita && cargo build --offline -p vita-cli)
+./bootstrap.sh
+./venus --help
+./venus build --release
+./build/release/venus --help
+```
+
+From a clean checkout, the bootstrap runs the project planet’s dependency resolver with `vitac`, then compiles the root executable as `./venus`. Put it on your PATH to run the commands below. Venus chooses the compiler from `VITAC`, then PATH, then the adjacent Vita development checkout. Set `CC` to choose the native C compiler.
+
+## A first project
+
+```sh
+venus new hello
+cd hello
+venus check
+venus run
+venus build --release
+```
+
+The new project contains a `venus.toml`, a runnable `src/main.vita`, and a `.gitignore` for generated artifacts. Commands locate the nearest project starting at the current directory.
+
+```toml
+[project]
+name = "hello"
+version = "0.0.1"
+
+[target.hello]
+source_dir = "src"
+entry = "main.vita"
+
+[target.inspect]
+source_dir = "tools"
+entry = "inspect.vita"
+```
+
+The default target has the project name. Write `venus run inspect` to select another. Debug builds use `-O0` and go in `build/debug/`. Release builds use `-O2` and go in `build/release/`. An executable is replaced after a successful build. `venus run hello -- arg1 arg2` passes arguments directly to the executable and returns its exit status.
+
+## Local library dependencies
+
+```sh
+venus new --lib geometry
+cd hello
+venus add ../geometry
+```
+
+Run the first command alongside the `hello` directory. Venus reads the library project’s name and records its path relative to the consuming project.
+
+```toml
+[dependencies]
+geometry = "../geometry"
+```
+
+The library specifies its public entry in its own manifest.
+
+```toml
+[project]
+name = "geometry"
+version = "0.0.1"
+
+[lib]
+source_dir = "src"
+```
+
+The starter library in `src/lib.vita` exports `identity`. In the executable project:
+
+```vita
+#geometry;
+#stdlib::io;
+
+fn main() { io::writeln(geometry::identity(42)); }
+```
+
+Inside a library, `venus check` checks its declarations and `venus build` writes `build/debug/<planet>.o`. With `--release`, the object goes in `build/release/`. A library declares functions without a `main`. Its `[lib]` entry defaults to `lib.vita` inside its source directory. Venus reads dependency sources for types and generic specialization. Each package sees its own direct dependencies. A dependency entry can use a different alias in the manifest, and a collision with a same-named local module is reported at the import.
+
+`add`, `check`, `build` and `run` resolve the dependency graph. When needed, Venus atomically writes the package’s resolved imports to `build/.venus/imports`. After checking out or moving a project, run `venus check` so the compiler and language server can locate dependencies on this machine. Version control should contain manifests and source files.
+
+## Incremental builds
+
+Venus compiles the root and its dependencies into separate native objects. Targets built from the same project share a cache in `build/incremental/debug/` or `build/incremental/release/`. A repeat build resolves imports and validates cached inputs and outputs. When they match, Venus reuses the executable. After an edit, Vita rechecks the program and recompiles the objects whose generated code or native compile inputs changed, then relinks if needed. An API or generic specialization change can affect several planets.
+
+The cache is local to the build tree. Source files and manifests remain the inputs for future builds. Removing `build/` forces a clean build. Run `./tests/incremental.sh` after bootstrap to verify object reuse and linking with a three-planet project.
+
+## Manifest scope
+
+Venus reads a TOML subset covering the tables above, bare identifier keys, double-quoted paths, blank lines and comments. Names use ASCII letters, digits and underscores, starting with a letter or underscore. Entry files belong to the project that declares them. Dependencies can refer to other local project directories. Paths containing spaces and Unicode work. The first release supports local path dependencies.
+
+New projects start at version `0.0.1`. Existing manifests can omit `version`. Each target and library resolves `entry` relative to its own `source_dir`, which is relative to the manifest directory and defaults to `.`.
+
+A target can also specify `native = "host.c"` (relative to the manifest directory) to compile one C companion source and link it with the Vita target object. Run `./tests/smoke.sh` after bootstrapping to exercise new projects, transitive dependencies, debug and release executables, and preservation of the previous output on a failed build.

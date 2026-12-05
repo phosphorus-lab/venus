@@ -1,0 +1,23 @@
+#stdlib::{io, process};
+#build;
+#add;
+#new;
+#project;
+
+fn usage() {
+    io::writeln("Venus — Vita project manager");
+    io::writeln("  venus new [--lib] <directory>");
+    io::writeln("  venus add <project-directory>");
+    io::writeln("  venus check [target]");
+    io::writeln("  venus build [target] [--release]");
+    io::writeln("  venus run [target] [--release] [-- program-arguments...]");
+}
+
+fn main() {
+    $action = process::arg(1);
+    ? action == "" || action == "--help" || action == "-h" { usage(); }
+    !? action == "new" { new::execute(); }
+    !? action == "add" { add::execute(); }
+    !? action == "check" || action == "build" || action == "run" { build::execute(action); }
+    ! { project::fail(str::format("unknown command: {action}; use venus --help")); }
+}

@@ -1,0 +1,11 @@
+[project]
+name = "venus"
+version = "0.0.1"
+
+[target.venus]
+source_dir = "src"
+entry = "main.vita"
+
+[dependencies]
+project = "planets/project"
+toolchain = "planets/toolchain"

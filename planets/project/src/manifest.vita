@@ -1,0 +1,132 @@
+#stdlib::{file, text};
+#diagnostic;
+#layout;
+#toml;
+
+struct Manifest {
+    project: str,
+    version: str,
+    source_dirs: str,
+    library: str,
+    entries: str,
+    native_sources: str,
+    dependencies: str,
+}
+
+fn invalid(path: str, line: i32, reason: str) {
+    diagnostic::fail(str::format("{path}:{line}: {reason}"));
+}
+
+@fn field(table: str, key: str) -> str {
+    $prefix = str::format("\n{key}\t");
+    text::before(text::after(table, prefix), "\n")
+}
+
+fn insert(table: str, key: str, value: str, path: str, line: i32, duplicate: str) -> str {
+    ? field(table, key) != "" { invalid(path, line, duplicate); }
+    str::format("{table}{key}\t{value}\n")
+}
+
+fn read_header(line: str, path: str, number: i32) -> str {
+    ? !text::ends(line, "]") { invalid(path, number, "unterminated table header"); }
+    $body = text::after(line, "[");
+    $inside = text::before(body, "]").trim();
+    $name = text::after(inside, ".").trim();
+    $section = inside;
+    ? inside.contains(".") && text::before(inside, ".").trim() == "target" && layout::is_name(name) {
+        section = str::format("target.{name}");
+    }!? inside != "project" && inside != "lib" && inside != "dependencies" {
+        invalid(path, number, "unknown table");
+    }
+    ? text::after(body, "]") != "" { invalid(path, number, "invalid table header"); }
+    section
+}
+
+impl Manifest {
+    fn set_project(key: str, value: str, path: str, line: i32) {
+        ? key == "version" {
+            ? .version != "" { invalid(path, line, "duplicate project version"); }
+            ? value == "" { invalid(path, line, "expected a nonempty project version"); }
+            .version = value;
+        }!? key == "name" {
+            ? .project != "" { invalid(path, line, "duplicate project name"); }
+            ? !layout::is_name(value) { invalid(path, line, "invalid project name"); }
+            .project = value;
+        }! {
+            invalid(path, line, "unknown project key");
+        }
+    }
+
+    fn set_path(section: str, key: str, value: str, path: str, line: i32) {
+        ? value == "" || text::starts(value, "/") || !layout::cache_path_ok(value) {
+            invalid(path, line, "expected a nonempty relative path");
+        }
+        ? section == "dependencies" {
+            .dependencies = insert(.dependencies, key, value, path, line, "duplicate dependency alias");
+        }!? key == "source_dir" {
+            .source_dirs = insert(.source_dirs, section, value, path, line, "duplicate source_dir");
+        }!? section == "lib" {
+            ? key != "entry" { invalid(path, line, "unknown library key"); }
+            ? .library != "" { invalid(path, line, "duplicate library entry"); }
+            .library = value;
+        }! {
+            $target = text::after(section, ".");
+            ? key == "entry" {
+                .entries = insert(.entries, target, value, path, line, "duplicate target entry");
+            }!? key == "native" {
+                .native_sources = insert(.native_sources, target, value, path, line, "duplicate target native source");
+            }! {
+                invalid(path, line, "unknown target key");
+            }
+        }
+    }
+
+    fn validate(path: str, sections: str) {
+        ? .project == "" { diagnostic::fail(str::format("{path}: missing [project] name")); }
+        $left = text::after(sections, "\n");
+        * left != "" {
+            $header = text::before(left, "\n");
+            left = text::after(left, "\n");
+            ? text::starts(header, "target.") && field(.entries, text::after(header, ".")) == "" {
+                diagnostic::fail(str::format("{path}: missing [{header}] entry"));
+            }
+        }
+    }
+}
+
+@fn parse(path: str, source: str) -> Manifest {
+    ? source.contains("\0") { diagnostic::fail(str::format("{path}: invalid NUL character")); }
+    $package: Manifest = .{ project = "", version = "", library = "", source_dirs = "\n",
+        entries = "\n", native_sources = "\n", dependencies = "\n" };
+    $remaining = source;
+    $number = 0;
+    $section = "";
+    $sections = "\n";
+    * remaining != "" {
+        number += 1;
+        $line = toml::trim_comment(text::before(remaining, "\n")).trim();
+        remaining = text::after(remaining, "\n");
+        ? line == "" { continue; }
+        ? text::starts(line, "[") {
+            section = read_header(line, path, number);
+            ? sections.contains(str::format("\n{section}\n")) { invalid(path, number, "duplicate table"); }
+            sections = str::format("{sections}{section}\n");
+            continue;
+        }
+        $key = text::before(line, "=").trim();
+        ? !line.contains("=") || !layout::is_name(key) || section == "" {
+            invalid(path, number, "expected a key and quoted value within a table");
+        }
+        $value = toml::unquote(text::after(line, "=").trim());
+        ? section == "project" { package.set_project(key, value, path, number); }
+        ! { package.set_path(section, key, value, path, number); }
+    }
+    ? sections.contains("\nlib\n") && package.library == "" { package.library = "lib.vita"; }
+    package.validate(path, sections);
+    package
+}
+
+@fn load(root: str) -> Manifest {
+    $path = layout::manifest_path(root);
+    parse(path, file::read(path))
+}

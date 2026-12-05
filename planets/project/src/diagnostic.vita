@@ -1,0 +1,6 @@
+#stdlib::process;
+
+@fn fail(message: str) {
+    process::error(message);
+    process::exit(1);
+}

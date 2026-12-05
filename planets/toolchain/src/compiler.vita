@@ -1,0 +1,40 @@
+#stdlib::{file, path, process};
+#project;
+
+@fn locate() -> str {
+    $configured = process::env("VITAC");
+    ? configured != "" { return configured; }
+    $installed = process::which("vitac");
+    ? installed != "" { return installed; }
+    // A source checkout can live beside the Vita checkout that bootstrapped it.
+    $dir = path::parent(process::executable());
+    * dir != path::parent(dir) {
+        $candidate = str::format("{dir}/../vita/target/debug/vitac");
+        ? file::is_file(candidate) { return file::absolute(candidate); }
+        dir = path::parent(dir);
+    }
+    project::fail("cannot find vitac; set VITAC or add vitac to PATH");
+    ""
+}
+
+@fn compile(root: str, target, release: bool, vitac: str) -> str {
+    $profile = release ? { "release" }! { "debug" };
+    $flag = release ? { "-O2" }! { "-O0" };
+    $build = str::format("{root}/build");
+    $out = str::format("{build}/{profile}");
+    file::ensure_dir(build);
+    file::ensure_dir(out);
+    $name = target.name;
+    $binary = target.library ? { str::format("{out}/{name}.o") }! { str::format("{out}/{name}") };
+    $cache = str::format("{build}/incremental/{profile}");
+    $status = 0;
+    ? target.library {
+        status = process::run(vitac, [target.entry, flag, "-c", "--lib", "--incremental", cache, "-o", binary]);
+    }!? target.native == "" {
+        status = process::run(vitac, [target.entry, flag, "--incremental", cache, "-o", binary]);
+    }! {
+        status = process::run(vitac, [target.entry, flag, "--incremental", cache, "--native-source", target.native, "-o", binary]);
+    }
+    ? status != 0 { process::exit(status); }
+    binary
+}

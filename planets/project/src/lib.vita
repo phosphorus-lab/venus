@@ -1,0 +1,32 @@
+#dependencies;
+#diagnostic;
+#layout;
+#manifest;
+#register;
+#targets;
+
+@fn root() -> str { layout::root() }
+@fn is_name(name: str) -> bool { layout::is_name(name) }
+@fn fail(message: str) { diagnostic::fail(message); }
+@fn add_dependency(root: str, directory: str) { register::register(root, directory); }
+
+struct Target {
+    name: str,
+    entry: str,
+    native: str,
+    library: bool,
+}
+
+@fn resolve(root: str, requested: str, check_only: bool) -> Target {
+    $package = manifest::load(root);
+    dependencies::sync(root, package);
+    $name = requested;
+    ? name == "" { name = package.project; }
+    ? requested == "" && !targets::has_target(package, name) {
+        ? package.library == "" { diagnostic::fail("no default target; choose a target or declare a library"); }
+        return .{ name = name, entry = targets::library(root, package), native = "", library = true };
+    }
+    $entry = targets::target(root, package, name);
+    $native = check_only ? { "" }! { targets::native(root, package, name) };
+    .{ name = name, entry = entry, native = native, library = false }
+}

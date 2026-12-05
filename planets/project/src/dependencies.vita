@@ -1,0 +1,48 @@
+#stdlib::{file, text};
+#diagnostic;
+#layout;
+#manifest;
+#targets;
+
+fn visit(root: str, package, ancestors: str, completed: str, publish: bool) -> str {
+    ? !layout::cache_path_ok(root) { diagnostic::fail(str::format("unsupported project path: {root}")); }
+    $marker = str::format("\n{root}\n");
+    ? ancestors.contains(marker) { diagnostic::fail(str::format("dependency cycle at {root}")); }
+    ? completed.contains(marker) { return completed; }
+    $stack = str::format("{ancestors}{root}\n");
+    $visited = completed;
+    $rows = text::after(package.dependencies, "\n");
+    $imports = "";
+    * rows != "" {
+        $row = text::before(rows, "\n");
+        rows = text::after(rows, "\n");
+        $alias = text::before(row, "\t");
+        $relative = text::after(row, "\t");
+        $path = str::format("{root}/{relative}");
+        ? !file::is_dir(path) { diagnostic::fail(str::format("missing dependency {alias}: {path}")); }
+        $dep_root = file::absolute(path);
+        $dep = manifest::load(dep_root);
+        visited = visit(dep_root, dep, stack, visited, publish);
+        $entry = targets::library(dep_root, dep);
+        imports = str::format("{imports}{alias}\t{entry}\n");
+    }
+    ? publish {
+        $build = str::format("{root}/build");
+        $directory = str::format("{build}/.venus");
+        $map = str::format("{directory}/imports");
+        ? file::exists(map) {
+            ? file::read(map) != imports { file::write(map, imports); }
+        }!? imports != "" || file::exists(str::format("{root}/.venus/imports")) {
+            file::ensure_dir(build);
+            file::ensure_dir(directory);
+            file::write(map, imports);
+        }
+    }
+    str::format("{visited}{root}\n")
+}
+
+@fn sync(root: str, package) {
+    $canonical = file::absolute(root);
+    visit(canonical, package, "\n", "\n", false);
+    visit(canonical, package, "\n", "\n", true);
+}

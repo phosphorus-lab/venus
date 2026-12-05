@@ -1,0 +1,10 @@
+#stdlib::{file, io, process};
+#project;
+
+@fn execute() {
+    ? process::argc() != 3 { project::fail("usage: venus add <project-directory>"); }
+    $root = project::root();
+    $dep = file::absolute(process::arg(2));
+    project::add_dependency(root, dep);
+    io::writeln(str::format("Added {dep}"));
+}

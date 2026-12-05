@@ -1,0 +1,41 @@
+#stdlib::{file, io, path, process, text};
+#project;
+
+@fn execute() {
+    $lib = false;
+    $path = "";
+    $i = 2;
+    * i < process::argc() {
+        $arg = process::arg(i);
+        ? arg == "--lib" && !lib { lib = true; }
+        !? path == "" && !text::starts(arg, "-") { path = arg; }
+        ! { project::fail("usage: venus new [--lib] <directory>"); }
+        i += 1;
+    }
+    $name = path::basename(path);
+    ? path == "" || !project::is_name(name) { project::fail("use a directory name that is a Vita identifier"); }
+    $entry = lib ? { "lib.vita" }! { "main.vita" };
+    $table = lib ? { "[lib]\nsource_dir = \"src\"" }! {
+        str::format("[target.{name}]\nsource_dir = \"src\"\nentry = \"{entry}\"")
+    };
+    $config = str::format("[project]\nname = \"{name}\"\nversion = \"0.0.1\"\n\n{table}\n");
+    $source = lib ? { "@fn identity(value: i32) -> i32 { value }\n" }! {
+        str::format("#stdlib::io;\n\nfn main() {{\n    io::writeln(\"Hello from {name}!\");\n}}\n")
+    };
+    ? file::exists(path) { project::fail(str::format("destination already exists: {path}")); }
+    $temp = file::temp_dir(path::parent(path));
+    file::create(str::format("{temp}/venus.toml"), config);
+    $src = str::format("{temp}/src");
+    file::ensure_dir(src);
+    file::create(str::format("{src}/{entry}"), source);
+    file::create(str::format("{temp}/.gitignore"), "/build/\n");
+    ? !file::publish_dir(temp, path) {
+        file::remove_file(str::format("{src}/{entry}"));
+        file::remove_dir(src);
+        file::remove_file(str::format("{temp}/venus.toml"));
+        file::remove_file(str::format("{temp}/.gitignore"));
+        file::remove_dir(temp);
+        process::exit(1);
+    }
+    io::writeln(str::format("Created {path}"));
+}

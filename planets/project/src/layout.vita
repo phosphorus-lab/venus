@@ -1,0 +1,34 @@
+#stdlib::{file, path, text};
+#diagnostic;
+
+@fn root() -> str {
+    $dir = file::cwd();
+    * !file::is_file(manifest_path(dir)) {
+        $parent = path::parent(dir);
+        ? parent == dir { diagnostic::fail("no venus.toml found; open a Venus project or use venus new"); }
+        dir = parent;
+    }
+    dir
+}
+
+@fn manifest_path(root: str) -> str {
+    str::format("{root}/venus.toml")
+}
+
+@fn is_name(name: str) -> bool {
+    $letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
+    $allowed = str::format("{letters}0123456789");
+    $size = name.byte_len();
+    ? size == 0 || text::find_ascii(name, 0, letters) != 0 { return false; }
+    $i: usize = 1;
+    * i < size {
+        ? text::find_ascii(name, i, allowed) != i { return false; }
+        i += 1;
+    }
+    true
+}
+
+@fn cache_path_ok(path: str) -> bool {
+    !path.contains("\n") && !path.contains("\r") &&
+        !path.contains("\t")
+}
