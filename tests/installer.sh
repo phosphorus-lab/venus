@@ -16,7 +16,9 @@ set -eu
 while [ "$#" -gt 3 ]; do shift; done
 case "$1" in
     "https://github.com/phosphorus-lab/venus/releases/latest/download/"* | \
-    "https://github.com/phosphorus-lab/venus/releases/download/v1.2.3/"*) ;;
+    "https://github.com/phosphorus-lab/venus/releases/download/v1.2.3/"* | \
+    "https://github.com/phosphorus-lab/venus/releases/download/v1.2.3-beta.1/"* | \
+    "https://github.com/phosphorus-lab/venus/releases/download/nightly-20261207-1234abcd/"*) ;;
     *) exit 1 ;;
 esac
 test "$2" = -o
@@ -24,7 +26,7 @@ cp "$ASSETS/${1##*/}" "$3"
 MOCK
 chmod +x "$scratch/mocks/curl"
 export ASSETS="$scratch/assets" PATH="$scratch/mocks:$PATH" VENUS_INSTALL_ROOT="$scratch/prefix with spaces"
-for release in latest v1.2.3; do
+for release in latest v1.2.3 v1.2.3-beta.1 nightly-20261207-1234abcd; do
     TMPDIR="$scratch/unavailable" VENUS_RELEASE=$release sh "$source_root/install.sh"
 done
 installed="$VENUS_INSTALL_ROOT/bin/venus"

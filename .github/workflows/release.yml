@@ -3,8 +3,15 @@ name: Venus build and release
 on:
   pull_request:
   push:
-    branches: [master]
-    tags: ['v[0-9]*']
+    branches: [master, beta]
+  workflow_call:
+    inputs:
+      source:
+        type: string
+        required: true
+      channel_tag:
+        type: string
+        required: true
 
 permissions:
   contents: read
@@ -18,11 +25,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.source || github.sha }}
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
           repository: phosphorus-lab/vita
-          ref: 6c8061d024159e40f79650f9907a258f4e637d0b
+          ref: ad43b56b90d53fdab45ac5709e7def334e5c06d7
           path: .toolchain/vita
           persist-credentials: false
       - name: Prepare the Vita compiler
@@ -35,6 +43,8 @@ jobs:
           cargo +stable build --release -p vitac --locked --offline
           echo "VITAC=$PWD/target/release/vitac" >> "$GITHUB_ENV"
       - name: Build Venus and exercise the packaged executable
+        env:
+          CHANNEL_TAG: ${{ inputs.channel_tag }}
         run: |
           "$VITAC" -O2 src/main.vita -o ./venus
           python3 tests/compiler_lookup.py
@@ -43,7 +53,7 @@ jobs:
           install -m755 build/release/venus "dist/$ASSET"
           version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' venus.toml)
           test "$(dist/"$ASSET" --version)" = "venus $version"
-          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          if [[ "$CHANNEL_TAG" == v*-beta.* ]]; then test "${CHANNEL_TAG%%-beta.*}" = "v$version"; fi
           (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
           sh tests/installer.sh "dist/$ASSET"
       - uses: actions/upload-artifact@v4
@@ -51,23 +61,3 @@ jobs:
           name: venus-linux
           path: dist/
           if-no-files-found: error
-
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: venus-linux
-          path: dist
-      - name: Publish release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          cd dist
-          sha256sum -c "$ASSET.sha256"
-          gh release create "$TAG" "$ASSET" "$ASSET.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Venus $TAG" --generate-notes

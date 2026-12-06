@@ -17,6 +17,8 @@ project = "../project"
 
 The path points to the directory containing the other planet’s manifest. Its `[lib]` table specifies the source entry. Use `venus check` in a library planet to check it on its own.
 
+Nightly builds follow master, changed beta candidates ship weekly, and stable pairs are reviewed every four weeks. [Release calendar and approval process](https://github.com/phosphorus-lab/vita/blob/master/docs/release-train.md)
+
 ## Install
 
 Install or update Venus on x86-64 GNU/Linux with glibc. Release binaries are built on Ubuntu 24.04.

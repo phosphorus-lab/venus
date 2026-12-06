@@ -11,8 +11,9 @@ main() (
     releases=https://github.com/phosphorus-lab/venus/releases
     case "$release" in
         latest) url="$releases/latest/download" ;;
-        *[!a-zA-Z0-9._-]*|[!v]*) echo "Invalid Venus release tag: $release" >&2; exit 1 ;;
-        *) url="$releases/download/$release" ;;
+        *[!a-zA-Z0-9._-]*) echo "Invalid Venus release tag: $release" >&2; exit 1 ;;
+        v*|nightly-*) url="$releases/download/$release" ;;
+        *) echo "Invalid release tag: $release" >&2; exit 1 ;;
     esac
     if [ "$(uname -s)" != Linux ] || [ "$(uname -m)" != x86_64 ] ||
         ! getconf GNU_LIBC_VERSION >/dev/null 2>&1; then
