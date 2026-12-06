@@ -18,6 +18,24 @@ for flag in version --version -V; do
     test "$("$venus" "$flag")" = "venus $version"
 done
 if "$venus" version extra; then exit 1; fi
+# Keep package and target spelling on disk, using identifiers at import sites.
+"$venus" new name-my-friend
+"$venus" new --lib my-tools
+"$venus" new --lib my_tools
+(
+    cd name-my-friend
+    grep -Fx 'name = "name-my-friend"' venus.toml
+    grep -Fx '[target.name-my-friend]' venus.toml
+    "$venus" add ../my-tools
+    printf '%s\n' '#my_tools;' 'fn main() { print(my_tools::identity(42)); }' > src/main.vita
+    "$venus" check
+    "$venus" build name-my-friend --release
+    test "$(./build/release/name-my-friend)" = 42
+    cp venus.toml before-collision.toml
+    if "$venus" add ../my_tools > error 2>&1; then exit 1; fi
+    grep -F 'my_tools' error
+    cmp before-collision.toml venus.toml
+)
 "$venus" new --lib units
 "$venus" new --lib geometry
 "$venus" new hello

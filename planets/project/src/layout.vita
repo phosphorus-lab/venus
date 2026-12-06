@@ -15,7 +15,7 @@
     str::format("{root}/venus.toml")
 }
 
-@fn is_name(name: str) -> bool {
+@fn is_identifier(name: str) -> bool {
     $letters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_";
     $allowed = str::format("{letters}0123456789");
     $size = name.byte_len();
@@ -26,6 +26,16 @@
         i += 1;
     }
     true
+}
+
+@fn import_name(name: str) -> str {
+    name.replace("-", "_")
+}
+
+@fn is_name(name: str) -> bool {
+    ? !name.contains("-") { return is_identifier(name); }
+    return !string::starts(name, "-") && !string::ends(name, "-") &&
+        !name.contains("--") && is_identifier(import_name(name));
 }
 
 @fn cache_path_ok(path: str) -> bool {

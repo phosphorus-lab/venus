@@ -70,7 +70,7 @@ fn already_exists(directory: str) {
         i += 1;
     }
     $name = path::basename(path);
-    ? path == "" || !project::is_name(name) { project::fail("use a directory name that is a Vita identifier"); }
+    ? path == "" || !project::is_name(name) { project::fail("use a project name such as my-app. Start with a letter or underscore and use only letters, digits, underscores or single internal hyphens."); }
     $entry = lib ? { "lib.vita" }! { "main.vita" };
     $table = lib ? { "[lib]\nsource_dir = \"src\"" }! {
         str::format("[target.{name}]\nsource_dir = \"src\"\nentry = \"{entry}\"")

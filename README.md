@@ -58,6 +58,8 @@ venus run
 venus build --release
 ```
 
+Project and target names can contain single internal hyphens. For example, `venus new name-my-friend` produces an executable named `name-my-friend`. A library dependency named `my-tools` is imported as `#my_tools;`. Workspace references and dependency paths keep their original spelling. Choose distinct import aliases when two dependency names normalize to the same identifier.
+
 The new project contains a `venus.toml`, a runnable `src/main.vita`, and a `.gitignore` for generated artifacts. Commands locate the nearest project starting at the current directory.
 
 ```toml

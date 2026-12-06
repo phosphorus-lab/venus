@@ -45,10 +45,14 @@ fn visit(root: str, package, ancestors: str, graph: Graph) -> Graph {
         $dep = manifest::load(dep_root);
         result = visit(dep_root, dep, stack, result);
         $entry = targets::library(dep_root, dep);
-        imports = str::format("{imports}{root}\t{alias}\t{entry}\n");
+        $import = layout::import_name(alias);
+        ? str::format("\n{imports}").contains(str::format("\n{root}\t{import}\t")) {
+            diagnostic::fail(str::format("dependency import name {import} is already in use in {root}. Choose distinct aliases in [dependencies]"));
+        }
+        imports = str::format("{imports}{root}\t{import}\t{entry}\n");
         ? dep.namespace != "" {
             $namespace = dep.namespace;
-            $project = dep.project;
+            $project = layout::import_name(dep.project);
             $qualified = str::format("{namespace}::{project}");
             ? str::format("\n{imports}").contains(str::format("\n{root}\t{qualified}\t")) {
                 diagnostic::fail(str::format("duplicate dependency {qualified} in {root}"));

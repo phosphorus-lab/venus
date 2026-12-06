@@ -60,7 +60,7 @@ impl Manifest {
             .version = value;
         }!? key == "namespace" {
             ? .namespace != "" { invalid(path, line, "duplicate project namespace"); }
-            ? !layout::is_name(value) { invalid(path, line, "invalid project namespace"); }
+            ? !layout::is_identifier(value) { invalid(path, line, "invalid project namespace"); }
             .namespace = value;
         }!? key == "name" {
             ? .project != "" { invalid(path, line, "duplicate project name"); }

@@ -69,7 +69,7 @@ struct LocalTarget { target: Target, directory: str }
         target.display_path = settings.member_path;
         ? target.name == settings.default_name { target.name = alias; }
         ! {
-            // Manifest names cannot contain a hyphen, so this pair cannot
+            // Manifest names cannot contain "--", so this pair cannot
             // collide with a default target or another member's named target.
             $name = target.name;
             target.name = str::format("{alias}--{name}");

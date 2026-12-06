@@ -32,9 +32,9 @@ done
 installed="$VENUS_INSTALL_ROOT/bin/venus"
 cmp "$installed" "$asset"
 cd "$scratch"
-"$installed" new hello
-cd hello
-test "$("$installed" run)" = 'Hello from hello!'
+"$installed" new hello-venus
+cd hello-venus
+test "$("$installed" run)" = 'Hello from hello-venus!'
 
 printf 'damaged' >> "$ASSETS/$name"
 if VENUS_RELEASE=latest sh "$source_root/install.sh"; then
