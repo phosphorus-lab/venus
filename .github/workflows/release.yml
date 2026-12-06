@@ -37,6 +37,7 @@ jobs:
       - name: Build Venus and exercise the packaged executable
         run: |
           "$VITAC" -O2 src/main.vita -o ./venus
+          python3 tests/compiler_lookup.py
           ./venus build --release
           mkdir dist
           install -m755 build/release/venus "dist/$ASSET"

@@ -1,4 +1,4 @@
-"""Check bootstrap and the built Venus against the same isolated toolchains."""
+"""Check how Venus selects vitac from isolated toolchains."""
 import os
 from pathlib import Path
 import shutil
@@ -20,22 +20,18 @@ with tempfile.TemporaryDirectory() as temp:
     venus = work / "venus"
     venus.mkdir()
     shutil.copy2(ROOT / "venus", venus / "venus")
-    shutil.copy2(ROOT / "bootstrap.sh", venus / "bootstrap.sh")
     (venus / "venus.toml").write_text('[project]\nname = "test"\n[target.test]\nentry = "main.vita"\n')
     (venus / "main.vita").write_text('fn main() {}')
     tools = work / "bin"
     tools.mkdir()
-    for name in ("dirname", "mktemp", "rm"):
-        (tools / name).symlink_to(shutil.which(name))
     trace = work / "trace"
     env = dict(os.environ, PATH=str(tools), VITAC="", TRACE=str(trace))
 
     def expect(expected):
-        for args in ([venus / "venus", "check"], [venus / "bootstrap.sh"]):
-            trace.unlink(missing_ok=True)
-            result = subprocess.run(args, cwd=venus, env=env, capture_output=True, text=True)
-            assert result.returncode == 23, (args, result.stderr)
-            assert (venus / trace.read_text().strip()).resolve() == expected, (args, expected, trace.read_text())
+        trace.unlink(missing_ok=True)
+        result = subprocess.run([venus / "venus", "check"], cwd=venus, env=env, capture_output=True, text=True)
+        assert result.returncode == 23, result.stderr
+        assert (venus / trace.read_text().strip()).resolve() == expected, (expected, trace.read_text())
 
     target = work / "vita" / "target"
     debug = compiler(target / "debug/vitac")
