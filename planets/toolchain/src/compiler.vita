@@ -8,7 +8,7 @@
     ? installed != "" { return installed; }
     // A source checkout can live beside the Vita checkout that bootstrapped it.
     $start = path::parent(process::executable());
-    * $profile:["release", "debug"] {
+    * profile:["release", "debug"] {
         $dir = start;
         * dir != path::parent(dir) {
             $candidate = process::which(str::format("{dir}/../vita/target/{profile}/vitac"));

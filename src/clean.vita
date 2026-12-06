@@ -34,7 +34,7 @@ fn nothing_to_clean(live: bool) {
     $label = live ? { path::relative(file::cwd(), base) }! { base };
     $profiles = "";
     $old = path::join(base, "incremental");
-    * $profile:["debug", "release"] {
+    * profile:["debug", "release"] {
         $removed = false;
         $out = path::join(base, profile);
         $cache = path::join(old, profile);
