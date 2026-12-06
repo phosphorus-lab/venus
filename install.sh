@@ -21,12 +21,18 @@ main() (
     fi
 
     asset=venus-x86_64-unknown-linux-gnu
-    work=$(mktemp -d "${TMPDIR:-/tmp}/venus-install.XXXXXXXX")
-    staged=
-    trap 'rm -rf -- "$work"; if [ -n "$staged" ]; then rm -f -- "$staged"; fi' EXIT
+    mkdir -p "$prefix/bin"
+    work=$(mktemp -d "$prefix/bin/.venus-install.XXXXXXXX")
+    trap 'rm -rf -- "$work"' EXIT
     trap 'exit 1' HUP INT TERM
     for file in "$asset" "$asset.sha256"; do
-        curl --proto '=https' --proto-redir '=https' -fsSL "$url/$file" -o "$work/$file"
+        curl --proto '=https' --proto-redir '=https' -fsSL "$url/$file" -o "$work/$file" || {
+            status=$?
+            if [ "$status" -eq 23 ]; then
+                printf 'Could not write %s. Check available space, quota, and write permissions.\n' "$work/$file" >&2
+            fi
+            return "$status"
+        }
     done
     actual=$(sha256sum < "$work/$asset")
     expected=$(cat "$work/$asset.sha256")
@@ -34,12 +40,9 @@ main() (
         echo 'Venus release checksum mismatch.' >&2
         exit 1
     fi
-    mkdir -p "$prefix/bin"
-    staged=$(mktemp "$prefix/bin/.venus.XXXXXXXX")
-    install -m 755 "$work/$asset" "$staged"
-    "$staged" --version
-    mv -fT -- "$staged" "$prefix/bin/venus"
-    staged=
+    chmod 755 "$work/$asset"
+    "$work/$asset" --version
+    mv -fT -- "$work/$asset" "$prefix/bin/venus"
     printf 'Installed %s/bin/venus\n' "$prefix"
     case ":$PATH:" in
         *:"$prefix/bin":*) ;;

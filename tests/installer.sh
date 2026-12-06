@@ -25,7 +25,7 @@ MOCK
 chmod +x "$scratch/mocks/curl"
 export ASSETS="$scratch/assets" PATH="$scratch/mocks:$PATH" VENUS_INSTALL_ROOT="$scratch/prefix with spaces"
 for release in latest v1.2.3; do
-    VENUS_RELEASE=$release sh "$source_root/install.sh"
+    TMPDIR="$scratch/unavailable" VENUS_RELEASE=$release sh "$source_root/install.sh"
 done
 installed="$VENUS_INSTALL_ROOT/bin/venus"
 cmp "$installed" "$asset"
