@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: phosphorus-lab/vita
-          ref: ad43b56b90d53fdab45ac5709e7def334e5c06d7
+          ref: eb75cf9c12815c234e2d21970ed25702c3a8e470
           path: .toolchain/vita
           persist-credentials: false
       - name: Prepare the Vita compiler
@@ -48,6 +48,7 @@ jobs:
         run: |
           "$VITAC" -O2 src/main.vita -o ./venus
           python3 tests/compiler_lookup.py
+          python3 tests/progress.py
           ./venus build --release
           mkdir dist
           install -m755 build/release/venus "dist/$ASSET"

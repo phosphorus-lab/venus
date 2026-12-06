@@ -34,7 +34,7 @@ Install the [Vita compiler](https://github.com/phosphorus-lab/vita#readme) and C
 
 ## Build Venus from source
 
-From the root of this checkout, use the installed Venus to build a new executable:
+Use a Vita compiler with support for compiler-reported progress to build this checkout. The [release workflow](.github/workflows/release.yml) pins a compatible Vita revision. From the project root, build a new executable with the installed Venus:
 
 ```sh
 venus build --release
@@ -143,7 +143,7 @@ From a workspace-only root, `venus check` or `venus build` processes every membe
 
 `[build] target_dir` also works in an ordinary project. Relative paths start at the manifest directory. Executables, library objects and incremental caches go under that directory. The default is `build`. The workspace root stores the last full workspace object index in `<target_dir>/<profile>/objects.list`. Vita's Cargo build consumes this index to package native stdlib objects with the compiler.
 
-During an interactive `venus build`, the active planet appears beside a horizontal track and the completion count. The moon cycles through phases while each target builds. Its position marks completed targets along the solid line, with a dotted line for the remaining work. Completed lines include the planet name, its declared version when available, and its directory (relative to the workspace for members). The final `Ready` line reports total elapsed build time. Up-to-date targets show `Steady`, and executable links show `Linked`. Compiler diagnostics stay in the terminal history. Redirected output retains one artifact path per line. `NO_COLOR` disables colors and `TERM=dumb` disables the animation.
+During an interactive `venus build`, the active planet appears beside a horizontal track and the completion count. A single-target build counts compiler units, including cached units and a native companion when present, plus one step for linking an executable. The workspace display counts finished targets when building several together. The moon cycles through phases while each target builds. The solid portion shows completed work and the dotted portion shows the remainder. Completed lines include the planet name, its declared version when available, and its directory (relative to the workspace for members). The final `Ready` line reports total elapsed build time. Up-to-date targets show `Steady`, and executable links show `Linked`. Compiler diagnostics stay in the terminal history. Redirected output retains one artifact path per line. `NO_COLOR` disables colors and `TERM=dumb` disables the animation.
 
 ## Incremental builds
 

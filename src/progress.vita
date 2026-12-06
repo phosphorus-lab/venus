@@ -38,5 +38,5 @@
         $esc = string::ascii_byte(27);
         heading = str::format("{esc}[1;92mReady{esc}[0m");
     }
-    process::error(str::format("       {heading} {profile} · {total}/{total} {unit} · {duration}"));
+    process::error(str::format("  {heading} {profile} · {total}/{total} {unit} · {duration}"));
 }

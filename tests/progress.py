@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import pty
 import re
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -110,12 +111,12 @@ with tempfile.TemporaryDirectory() as temp:
     duration = re.search(rb"Ready debug .*2/2 targets .*?([0-9.]+)(ms|s)\r\n", output)
     assert duration and float(duration[1]) * (1 if duration[2] == b"ms" else 1000) >= 500, output
     code, ascii_output = terminal_build(root, dict(env, LC_ALL="C"), "alpha")
-    assert code == 0 and (b"alpha".ljust(12) + b"  |----------------  0/1") in ascii_output and (b"alpha".ljust(12) + b"  /----------------  0/1") in ascii_output, ascii_output
+    assert code == 0 and b"| Orbiting  alpha" in ascii_output and b"/ Orbiting  alpha" in ascii_output, ascii_output
     assert b"Ready debug" in output and b"2/2 targets" in output, output
     assert b".o" not in output and b"\x1b[36m" not in output, output
 
     code, output = terminal_build(root / "alpha", env, "--release", columns=20)
-    assert code == 0 and b"alpha  " in output and b"  0/1" in output and b"Ready release" in output, output
+    assert code == 0 and b"alpha" in output and b"  0/1" not in output and b"Ready release" in output, output
 
     code, output = terminal_build(root, dict(env, FAIL="1"), "beta")
     assert code == 9 and b"compiler error\r\n  source location\r\n" in output, output
@@ -143,6 +144,38 @@ with tempfile.TemporaryDirectory() as temp:
 
     code, single = terminal_build(root / "alpha", real, "--release")
     assert code == 0 and b"Built alpha v1.2.3 (alpha)" in single, single
+
+    assert b"  1/1" in single, single
+    assert re.search(rb"(?:^|\r|\x1b\[2K)  Built alpha", single), single
+    assert re.search(rb"(?:^|\n|\r|\x1b\[2K)  Ready release", single), single
+
+    # This application has multiple compiler units inside its only Venus target.
+    app = root / "orbit"
+    subprocess.run([VENUS, "new", app], env=real, check=True, capture_output=True)
+    with (app / "venus.toml").open("a") as manifest:
+        manifest.write('\n[dependencies]\nalpha = "../alpha"\n')
+    (app / "src/main.vita").write_text("#alpha; fn main() { print(alpha::value()); }")
+    # Hold the linker long enough for the relay to sample the penultimate step.
+    bin_dir = root / "tools"
+    bin_dir.mkdir()
+    clang = bin_dir / "clang"
+    clang.write_text('#!/bin/sh\ncase " $* " in *" -o "*"artifact"*) sleep 0.3; '
+                     'if [ -n "$FAIL_LINK" ]; then exit 8; fi;; esac\nexec "$REAL_CLANG" "$@"\n')
+    clang.chmod(0o755)
+    delayed = dict(real, PATH=f"{bin_dir}:{real['PATH']}", REAL_CLANG=shutil.which("clang"))
+    code, built = terminal_build(app, delayed)
+    counts = [(int(d), int(t)) for d, t in re.findall(rb"  (\d+)/(\d+)\x1b", built)]
+    assert code == 0 and counts, built
+    total = counts[-1][1]
+    assert total > 1 and counts[-1] == (total, total), built
+    assert all(t == total for _, t in counts) and [d for d, _ in counts] == sorted(d for d, _ in counts), built
+    assert (total - 1, total) in counts, built
+    code, hit = terminal_build(app, delayed)
+    assert code == 0 and b"Steady " in hit and f"  {total}/{total}".encode() in hit, hit
+
+    (app / "build/debug/orbit").unlink()
+    code, failed = terminal_build(app, dict(delayed, FAIL_LINK="1"))
+    assert code != 0 and b"Ready" not in failed and f"  {total}/{total}".encode() not in failed, failed
 
     code, shared = terminal_build(root / "alpha/src", real)
     assert code == 0 and b"Steady alpha v1.2.3 (alpha)" in shared, shared

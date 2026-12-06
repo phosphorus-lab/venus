@@ -30,6 +30,7 @@ fn ensure_tree(directory: str) {
 fn invoke(vitac: str, label: str, done: i32, total: i32, args: str[]) -> i32 {
     // The leading log and color options are for the interactive display.
     ? label == "" { return process::run(vitac, args[2..args.len()]); }
+    ? total == 1 { return process::run_with_progress(vitac, args, label, 0, 0); }
     ? total > 0 { return process::run_with_progress(vitac, args, label, done, total); }
     process::run_with_status(vitac, args, label)
 }
