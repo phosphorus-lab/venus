@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: phosphorus-lab/vita
-          ref: eb75cf9c12815c234e2d21970ed25702c3a8e470
+          ref: 7e906fd364be9cea0c11b2389d8a34d03cf2f200
           path: .toolchain/vita
           persist-credentials: false
       - name: Prepare the Vita compiler

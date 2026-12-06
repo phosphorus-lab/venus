@@ -146,8 +146,8 @@ with tempfile.TemporaryDirectory() as temp:
     assert code == 0 and b"Built alpha v1.2.3 (alpha)" in single, single
 
     assert b"  1/1" in single, single
-    assert re.search(rb"(?:^|\r|\x1b\[2K)  Built alpha", single), single
-    assert re.search(rb"(?:^|\n|\r|\x1b\[2K)  Ready release", single), single
+    assert re.search(rb"(?:^|\r|\x1b\[2K)   Built alpha", single), single
+    assert re.search(rb"(?:^|\n|\r|\x1b\[2K)   Ready release", single), single
 
     # This application has multiple compiler units inside its only Venus target.
     app = root / "orbit"
@@ -190,6 +190,12 @@ with tempfile.TemporaryDirectory() as temp:
     assert b"\x1b[1;92mBuilt\x1b[0m alpha v1.2.3 (alpha)" in palette, palette
     assert b"\x1b[1;93mReused\x1b[0m beta (beta)" in palette, palette
     assert b"\x1b[1;92mReady\x1b[0m debug" in palette, palette
+    # Strip terminal controls and measure the first content column in mixed-status output.
+    for log in (changed, palette, built):
+        plain = re.sub(rb"\x1b\[[0-9;]*[A-Za-z]", b"", log)
+        rows = re.findall(rb"(?:^|[\r\n])( +(Built|Reused|Steady|Linked|Ready) +)(?=\S)", plain)
+        assert len({status for _, status in rows}) >= 3, rows
+        assert {len(prefix) for prefix, _ in rows} == {9}, rows
     code, cached = terminal_build(root, colored)
     assert code == 0 and b"\x1b[1;96mSteady\x1b[0m alpha" in cached, cached
     assert not re.search(rb"\x1b\[[0-9;]+m", cold + warm), (cold, warm)
