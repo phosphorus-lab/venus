@@ -1,0 +1,72 @@
+name: Venus build and release
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+env:
+  ASSET: venus-x86_64-unknown-linux-gnu
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: phosphorus-lab/vita
+          ref: 6c8061d024159e40f79650f9907a258f4e637d0b
+          path: .toolchain/vita
+          persist-credentials: false
+      - name: Prepare the Vita compiler
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 llvm-18 lld-18 libclang-rt-18-dev
+          export PATH="/usr/lib/llvm-18/bin:$PATH"
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+          cd .toolchain/vita
+          cargo +stable build --release -p vitac --locked --offline
+          echo "VITAC=$PWD/target/release/vitac" >> "$GITHUB_ENV"
+      - name: Build Venus and exercise the packaged executable
+        run: |
+          "$VITAC" -O2 src/main.vita -o ./venus
+          ./venus build --release
+          mkdir dist
+          install -m755 build/release/venus "dist/$ASSET"
+          version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' venus.toml)
+          test "$(dist/"$ASSET" --version)" = "venus $version"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
+          sh tests/installer.sh "dist/$ASSET"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: venus-linux
+          path: dist/
+          if-no-files-found: error
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: venus-linux
+          path: dist
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd dist
+          sha256sum -c "$ASSET.sha256"
+          gh release create "$TAG" "$ASSET" "$ASSET.sha256" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Venus $TAG" --generate-notes

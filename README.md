@@ -17,20 +17,34 @@ project = "../project"
 
 The path points to the directory containing the other planet’s manifest. Its `[lib]` table specifies the source entry. Use `venus check` in a library planet to check it on its own.
 
-## Bootstrap
+## Install
 
-Build the companion Vita compiler first. Venus and its bootstrap script first use `VITAC` if set, then search `PATH` for `vitac`. In a sibling Vita checkout they prefer `target/release/vitac` and fall back to `target/debug/vitac`. This order applies to both debug and release builds of your project.
+Install or update Venus on x86-64 GNU/Linux with glibc. Release binaries are built on Ubuntu 24.04.
 
 ```sh
-(cd ../vita && cargo build --offline -p vita-cli)
-./bootstrap.sh
-./venus --version
-./venus --help
-./venus build --release
-./build/release/venus --help
+curl -fsSL https://raw.githubusercontent.com/phosphorus-lab/venus/master/install.sh | sh
+venus --version
 ```
 
-From a clean checkout, the bootstrap runs the project planet’s dependency resolver with `vitac`, then compiles the root executable as `./venus`. Put it on your PATH to run the commands below. Set `CC` to choose the native C compiler.
+The installer verifies the release checksum and places the executable in `~/.local/bin`. Add that directory to `PATH`. Set `VENUS_INSTALL_ROOT` to an absolute prefix to change the destination. To pin a release, use `VENUS_RELEASE=v0.0.2 sh` on the right side of the pipe.
+
+Install the [Vita compiler](https://github.com/phosphorus-lab/vita#readme) and Clang to check, build, and run projects. Venus looks for the compiler in `VITAC`, then on `PATH`, then in a sibling Vita checkout under `target/release` or `target/debug`.
+
+## Build Venus from source
+
+From the root of this checkout, use the installed Venus to build a new executable:
+
+```sh
+venus build --release
+./build/release/venus --version
+```
+
+With only `vitac` and Clang installed, build the first executable directly. The integration tests use this checkout-local `./venus`.
+
+```sh
+vitac -O2 src/main.vita -o ./venus
+./venus build --release
+```
 
 ## A first project
 
@@ -131,7 +145,7 @@ During an interactive `venus build`, the active planet appears beside a horizont
 
 Venus compiles the root and its dependencies into separate native objects. Targets built from the same project share a cache in `build/debug/incremental/` or `build/release/incremental/`. A repeat build resolves imports and validates cached inputs and outputs. When they match, Venus reuses the executable. After an edit, Vita rechecks the program and recompiles the objects whose generated code or native compile inputs changed, then relinks if needed. An API or generic specialization change can affect several planets.
 
-The cache is local to the build tree. Source files and manifests remain the inputs for future builds. Run `venus clean` to remove both Venus build profiles and their incremental caches. From a listed member it cleans the shared workspace outputs. Other files at the top of `target_dir` are preserved. Run `./tests/incremental.sh` after bootstrap to verify object reuse and linking with a three-planet project.
+The cache is local to the build tree. Source files and manifests remain the inputs for future builds. Run `venus clean` to remove both Venus build profiles and their incremental caches. From a listed member it cleans the shared workspace outputs. Other files at the top of `target_dir` are preserved. Run `./tests/incremental.sh` with a checkout-local executable to verify object reuse and linking with a three-planet project.
 
 ## Manifest scope
 
@@ -139,6 +153,6 @@ Venus reads a TOML subset covering the tables above, bare identifier keys, doubl
 
 New projects start at version `0.0.1`. Existing manifests can omit `version`. Each target and library resolves `entry` relative to its own `source_dir`, which is relative to the manifest directory and defaults to `.`.
 
-A target can also specify `native = "host.c"` (relative to the manifest directory) to compile one C companion source and link it with the Vita target object. Run `./tests/smoke.sh` after bootstrapping to exercise new projects, transitive dependencies, debug and release executables, and preservation of the previous output on a failed build.
+A target can also specify `native = "host.c"` (relative to the manifest directory) to compile one C companion source and link it with the Vita target object. Run `./tests/smoke.sh` with a checkout-local executable to exercise new projects, transitive dependencies, debug and release executables, and preservation of the previous output on a failed build.
 
 A library may set `namespace = "image"` in `[project]`. A direct dependency on that library can import it by its qualified project name, for example `#image::bytes;`, or by the alias in `[dependencies]`. Both imports resolve to the same library entry.
