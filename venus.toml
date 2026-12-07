@@ -1,6 +1,6 @@
 [project]
 name = "venus"
-version = "0.0.2"
+version = "0.0.3"
 
 [target.venus]
 source_dir = "src"

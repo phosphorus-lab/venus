@@ -21,7 +21,7 @@ fn main() {
     ? action == "" || action == "--help" || action == "-h" { usage(); }
     !? action == "version" || action == "--version" || action == "-V" {
         ? process::argc() != 2 { project::fail("usage: venus version"); }
-        io::writeln("venus 0.0.2");
+        io::writeln("venus 0.0.3");
     }
     !? action == "clean" { clean::execute(); }
     !? action == "new" { new::execute(); }
