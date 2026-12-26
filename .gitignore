@@ -1,5 +1,6 @@
 /build/
 /.venus/
 /venus
+/venus-registry
 /planets/*/.venus/
 /planets/*/build/

@@ -1,0 +1,159 @@
+#stdlib::{bytes, file, io, net, path, process, string, time};
+#project;
+#http;
+
+struct Route { namespace: str, name: str, version: str, index: bool }
+
+fn route(target: str) -> Result<Route, str> {
+    $parts = target.split("/");
+    ? parts[0] != "" { return Err("404 Not Found"); }
+    ? parts.len() == 4 && parts[3] == "versions" && project::registry_valid_package(parts[1], parts[2]) {
+        return Ok(.{ namespace = parts[1], name = parts[2], version = "", index = true });
+    }
+    ? parts.len() == 5 && parts[4] == "planet.bundle" && project::registry_valid_identity(parts[1], parts[2], parts[3]) {
+        return Ok(.{ namespace = parts[1], name = parts[2], version = parts[3], index = false });
+    }
+    Err("404 Not Found")
+}
+
+fn artifact(base: str, route: Route) -> str {
+    $namespace = route.namespace;
+    $name = route.name;
+    $version = route.version;
+    str::format("{base}/{namespace}/{name}/{version}/planet.bundle")
+}
+
+fn authorized(header: str, token: str) -> bool {
+    ? token == "" || !header.starts("Bearer ") { return false; }
+    $value = header.strip_prefix("Bearer ");
+    ? value.byte_len() != token.byte_len() { return false; }
+    $left = bytes::Bytes::from_utf8(value);
+    $right = bytes::Bytes::from_utf8(token);
+    $different = 0usize;
+    $i = 0usize;
+    * i < left.len() {
+        ? left.get(i).unwrap() != right.get(i).unwrap() { different += 1; }
+        i += 1;
+    }
+    different == 0
+}
+
+fn get(socket: i64, base: str, target: Route) {
+    ? target.index {
+        $versions = project::registry_versions(base, target.namespace, target.name);
+        ? versions.byte_len() > 1048576 { http::reject(socket, "503 Service Unavailable"); return; }
+        http::respond(socket, "200 OK", versions);
+        return;
+    }
+    $bundle = artifact(base, target);
+    ? !file::is_file(bundle) || file::absolute(bundle) != bundle { http::reject(socket, "404 Not Found"); return; }
+    file::try_read(bundle) => {
+        Ok(contents) => {
+            ? contents.byte_len() > project::registry_max_bundle() { http::reject(socket, "503 Service Unavailable"); }
+            ! { http::respond(socket, "200 OK", contents); }
+        },
+        Err(_) => { http::reject(socket, "503 Service Unavailable"); },
+    };
+}
+
+fn store(base: str, target: Route, bundle: str) -> i32 {
+    $work = file::temp_dir("/tmp");
+    $file_path = str::format("{work}/planet.bundle");
+    file::create(file_path, bundle);
+    // A malformed package may terminate the validator. Run it in its own
+    // process, suppressing diagnostics from untrusted package content.
+    $code = process::run("timeout", ["--kill-after=2", "30", "sh", "-c", "exec \"$@\" >/dev/null 2>&1", "sh", process::executable(), "--store", base, target.namespace, target.name, target.version, file_path]);
+    process::run("rm", ["-rf", "--", work]);
+    code
+}
+
+fn put(socket: i64, base: str, target: Route, request: http::Request, token: str, deadline: i64) {
+    ? target.index { http::reject(socket, "405 Method Not Allowed"); return; }
+    ? !authorized(request.authorization, token) { http::reject(socket, "401 Unauthorized"); return; }
+    ? !request.has_length { http::reject(socket, "411 Length Required"); return; }
+    ? request.length > project::registry_max_bundle() { http::reject(socket, "413 Content Too Large"); return; }
+    $destination = artifact(base, target);
+    ? file::exists(path::parent(destination)) { http::reject(socket, "409 Conflict"); return; }
+    $bundle = http::read_body(socket, request, deadline) => {
+        Ok(value) => value,
+        Err(status) => { http::reject(socket, status); return; },
+    };
+    $code = store(base, target, bundle);
+    ? code == 0 { http::respond(socket, "201 Created", "published\n"); return; }
+    ? file::exists(path::parent(destination)) { http::reject(socket, "409 Conflict"); return; }
+    http::reject(socket, "422 Unprocessable Content");
+}
+
+fn handle(socket: i64, base: str, token: str) {
+    $deadline = time::monotonic_ns() + 10000000000;
+    $request = http::read(socket, deadline) => {
+        Ok(value) => value,
+        Err(status) => { http::reject(socket, status); return; },
+    };
+    $target = route(request.target) => {
+        Ok(value) => value,
+        Err(status) => { http::reject(socket, status); return; },
+    };
+    ? request.method == "GET" {
+        ? request.length != 0 || !request.pending.is_empty() { http::reject(socket, "400 Bad Request"); return; }
+        get(socket, base, target);
+    }!? request.method == "PUT" {
+        put(socket, base, target, request, token, deadline);
+    }! { http::reject(socket, "405 Method Not Allowed"); }
+}
+
+fn ensure_tree(directory: str) {
+    ? file::is_dir(directory) { return; }
+    $parent = path::parent(directory);
+    ? parent != directory { ensure_tree(parent); }
+    file::ensure_dir(directory);
+}
+
+fn usage() { io::writeln("venus-registry [--directory <path>] [--bind <address>] [--port <port>]\nSet VENUS_REGISTRY_TOKEN to enable authenticated publishing."); }
+
+fn serve() {
+    $directory = process::env("VENUS_REGISTRY");
+    ? directory == "" {
+        $home = process::env("HOME");
+        ? home == "" { project::fail("set --directory or VENUS_REGISTRY"); }
+        directory = str::format("{home}/.venus/registry");
+    }
+    $bind = "127.0.0.1";
+    $port = 8080i64;
+    $i = 1;
+    * i < process::argc() {
+        $flag = process::arg(i);
+        ? i + 1 >= process::argc() { project::fail("missing registry option value; run venus-registry --help"); }
+        $value = process::arg(i + 1);
+        ? flag == "--directory" { directory = value; }
+        !? flag == "--bind" { bind = value; }
+        !? flag == "--port" { port = i64::parse(value).unwrap(); }
+        ! { project::fail("unknown registry option; run venus-registry --help"); }
+        i += 2;
+    }
+    ? directory == "" || directory.contains("://") || port < 0 || port > 65535 { project::fail("invalid registry directory or port"); }
+    $token = process::env("VENUS_REGISTRY_TOKEN");
+    ? token != "" && !project::registry_valid_token(token) { project::fail("VENUS_REGISTRY_TOKEN must be a 32–256 character URL-safe token"); }
+    ensure_tree(directory);
+    $base = file::absolute(directory);
+    $listener = net::tcp_listen(bind, port).unwrap();
+    $actual_port = net::local_port(listener).unwrap();
+    process::error(str::format("Listening {bind}:{actual_port}"));
+    * {
+        net::tcp_accept(listener) => {
+            Ok(socket) => { handle(socket, base, token); net::close(socket); },
+            Err(_) => { project::fail("registry listener failed"); },
+        };
+    }
+}
+
+fn main() {
+    $first = process::arg(1);
+    ? first == "--help" || first == "-h" { usage(); return; }
+    ? first == "--store" {
+        ? process::argc() != 7 { project::fail("invalid registry store invocation"); }
+        project::registry_store(file::absolute(process::arg(2)), process::arg(3), process::arg(4), process::arg(5), process::arg(6));
+        return;
+    }
+    serve();
+}

@@ -11,7 +11,7 @@ fn usage() {
     io::writeln("  venus version | --version | -V");
     io::writeln("  venus clean");
     io::writeln("  venus new [--lib] <directory>");
-    io::writeln("  venus add <project-directory | [namespace/]name@version>");
+    io::writeln("  venus add <project-directory | [namespace/]name@version-or-range>");
     io::writeln("  venus publish");
     io::writeln("  venus fetch");
     io::writeln("  venus fmt [target-or-member] [--check]");

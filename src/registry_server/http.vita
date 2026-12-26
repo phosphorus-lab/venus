@@ -1,0 +1,172 @@
+#stdlib::{bytes, net, string, time};
+
+@struct Request {
+    method: str,
+    target: str,
+    authorization: str,
+    length: usize,
+    has_length: bool,
+    pending: bytes::Bytes,
+}
+
+fn timeout(deadline: i64) -> i64 {
+    $remaining = deadline - time::monotonic_ns();
+    ? remaining <= 0 { return 0; }
+    (remaining / 1000000).max(1)
+}
+
+fn receive(socket: i64, limit: usize, deadline: i64) -> Result<bytes::Bytes, str> {
+    * {
+        $wait = timeout(deadline);
+        ? wait == 0 { return Err("408 Request Timeout"); }
+        $ready = net::poll(socket, 1, wait) => {
+            Ok(value) => value,
+            Err(_) => { return Err("400 Bad Request"); },
+        };
+        ? ready == 0 { return Err("408 Request Timeout"); }
+        net::tcp_try_recv_hex(socket, limit) => {
+            Ok(attempt) => attempt => {
+                net::TcpAttempt::WouldBlock => {},
+                net::TcpAttempt::Ready(hex) => { return bytes::Bytes::from_hex(hex); },
+            },
+            Err(_) => { return Err("400 Bad Request"); },
+        };
+    }
+}
+
+fn lower(text: str) -> str {
+    $result = text;
+    $upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    $lower = "abcdefghijklmnopqrstuvwxyz";
+    $i: usize = 0;
+    * i < 26 {
+        result = result.replace(upper.slice(i, i + 1), lower.slice(i, i + 1));
+        i += 1;
+    }
+    result
+}
+
+fn field_name(text: str) -> bool {
+    ? text == "" { return false; }
+    $i: usize = 0;
+    * i < text.byte_len() {
+        ? text.find_ascii(i, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-") != i { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn parse_header(text: str, pending: bytes::Bytes) -> Result<Request, str> {
+    $lines = text.split("\r\n");
+    ? lines.len() > 64 { return Err("431 Request Header Fields Too Large"); }
+    $line = lines[0].split(" ");
+    ? line.len() != 3 || (line[2] != "HTTP/1.1" && line[2] != "HTTP/1.0") { return Err("400 Bad Request"); }
+    ? string::find_control(line[1], 0) != line[1].byte_len() { return Err("400 Bad Request"); }
+    $request: Request = .{ method = line[0], target = line[1], authorization = "", length = 0, has_length = false, pending = pending };
+    $auth_seen = false;
+    $i = 1usize;
+    * i < lines.len() {
+        $header = lines[i];
+        i += 1;
+        $name = header.before(":");
+        ? !header.contains(":") || !field_name(name) { return Err("400 Bad Request"); }
+        $key = lower(name);
+        $value = header.after(":").trim();
+        ? string::find_control(value, 0) != value.byte_len() { return Err("400 Bad Request"); }
+        ? key == "transfer-encoding" { return Err("400 Bad Request"); }
+        ? key == "expect" { return Err("417 Expectation Failed"); }
+        ? key == "authorization" {
+            ? auth_seen { return Err("400 Bad Request"); }
+            auth_seen = true;
+            request.authorization = value;
+        }
+        ? key == "content-length" {
+            ? request.has_length || value == "" { return Err("400 Bad Request"); }
+            $position: usize = 0;
+            * position < value.byte_len() {
+                ? value.find_ascii(position, "0123456789") != position { return Err("400 Bad Request"); }
+                position += 1;
+            }
+            request.length = usize::parse(value) => {
+                Ok(size) => size,
+                Err(_) => { return Err("413 Content Too Large"); },
+            };
+            request.has_length = true;
+        }
+    }
+    Ok(request)
+}
+
+@fn read(socket: i64, deadline: i64) -> Result<Request, str> {
+    $buffer = bytes::Bytes::new();
+    $separator = bytes::Bytes::from_utf8("\r\n\r\n");
+    * {
+        buffer.find(separator) => {
+            Ok(offset) => {
+                ? offset > 16384 { return Err("431 Request Header Fields Too Large"); }
+                $head = buffer.slice(0, offset).unwrap().to_utf8() => {
+                    Ok(value) => value,
+                    Err(_) => { return Err("400 Bad Request"); },
+                };
+                $pending = buffer.slice(offset + 4, buffer.len()).unwrap();
+                return parse_header(head, pending);
+            },
+            Err(_) => {},
+        };
+        ? buffer.len() > 16384 { return Err("431 Request Header Fields Too Large"); }
+        $chunk = receive(socket, 4096, deadline) => {
+            Ok(value) => value,
+            Err(reason) => { return Err(reason); },
+        };
+        ? chunk.is_empty() { return Err("400 Bad Request"); }
+        buffer = buffer.concat(chunk);
+    }
+}
+
+@fn read_body(socket: i64, request: Request, deadline: i64) -> Result<str, str> {
+    $body = request.pending;
+    ? body.len() > request.length { return Err("400 Bad Request"); }
+    * body.len() < request.length {
+        $remaining = request.length - body.len();
+        $chunk = receive(socket, remaining.min(65536), deadline) => {
+            Ok(value) => value,
+            Err(reason) => { return Err(reason); },
+        };
+        ? chunk.is_empty() { return Err("400 Bad Request"); }
+        body = body.concat(chunk);
+    }
+    body.to_utf8() => { Ok(text) => Ok(text), Err(_) => Err("400 Bad Request") }
+}
+
+fn send_all(socket: i64, data: bytes::Bytes, deadline: i64) {
+    $index = 0usize;
+    * index < data.len() {
+        $wait = timeout(deadline);
+        ? wait == 0 { return; }
+        $ready = net::poll(socket, 4, wait) => { Ok(value) => value, Err(_) => { return; } };
+        ? ready == 0 { return; }
+        $end = (index + 65536).min(data.len());
+        $chunk = data.slice(index, end).unwrap();
+        net::tcp_try_send_hex(socket, chunk.to_hex()) => {
+            Ok(attempt) => attempt => {
+                net::TcpAttempt::WouldBlock => {},
+                net::TcpAttempt::Ready(sent) => {
+                    ? sent <= 0 { return; }
+                    index += usize::parse(str::format("{sent}")).unwrap();
+                },
+            },
+            Err(_) => { return; },
+        };
+    }
+}
+
+@fn respond(socket: i64, status: str, body: str) {
+    $length = body.byte_len();
+    $authenticate = status == "401 Unauthorized" ? { "WWW-Authenticate: Bearer realm=\"venus-registry\"\r\n" }! { "" };
+    $head = str::format("HTTP/1.1 {status}\r\nContent-Length: {length}\r\nContent-Type: text/plain; charset=utf-8\r\n{authenticate}Connection: close\r\n\r\n");
+    $deadline = time::monotonic_ns() + 10000000000;
+    send_all(socket, bytes::Bytes::from_utf8(head), deadline);
+    send_all(socket, bytes::Bytes::from_utf8(body), deadline);
+}
+
+@fn reject(socket: i64, status: str) { respond(socket, status, str::format("{status}\n")); }

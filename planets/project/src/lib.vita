@@ -10,6 +10,13 @@
 #targets;
 #format_sources;
 
+@fn registry_valid_package(namespace: str, name: str) -> bool { registry::valid_package(namespace, name) }
+@fn registry_valid_identity(namespace: str, name: str, version: str) -> bool { registry::valid_identity(namespace, name, version) }
+@fn registry_valid_token(token: str) -> bool { registry::valid_token(token) }
+@fn registry_max_bundle() -> usize { registry::max_bundle_size() }
+@fn registry_versions(base: str, namespace: str, name: str) -> str { registry::local_versions(base, namespace, name) }
+@fn registry_store(base: str, namespace: str, name: str, version: str, bundle: str) { registry::store(base, namespace, name, version, bundle, true); }
+
 @fn root() -> str { layout::root() }
 @fn is_name(name: str) -> bool { layout::is_name(name) }
 @fn fail(message: str) { diagnostic::fail(message); }

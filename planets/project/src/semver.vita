@@ -1,0 +1,223 @@
+#stdlib::{bytes, string};
+
+fn digits(text: str) -> bool {
+    ? text == "" { return false; }
+    $i: usize = 0;
+    * i < text.byte_len() {
+        ? text.find_ascii(i, "0123456789") != i { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn number(text: str) -> bool { digits(text) && (text.byte_len() == 1 || !text.starts("0")) }
+
+fn identifiers(text: str, prerelease: bool) -> bool {
+    * identifier:text.split(".") {
+        ? identifier == "" || (prerelease && digits(identifier) && !number(identifier)) { return false; }
+        $i: usize = 0;
+        * i < identifier.byte_len() {
+            ? identifier.find_ascii(i, "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz-") != i { return false; }
+            i += 1;
+        }
+    }
+    true
+}
+
+fn without_build(version: str) -> str { version.before("+") }
+
+@fn core(version: str) -> str { without_build(version).before("-") }
+
+fn pre(version: str) -> str { without_build(version).after("-") }
+
+@fn valid(version: str) -> bool {
+    ? version == "" || version.byte_len() > 255 { return false; }
+    $build = version.split("+");
+    ? build.len() > 2 || (build.len() == 2 && !identifiers(build[1], false)) { return false; }
+    $base = build[0];
+    ? base.contains("-") && !identifiers(base.after("-"), true) { return false; }
+    $parts = core(version).split(".");
+    parts.len() == 3 && number(parts[0]) && number(parts[1]) && number(parts[2])
+}
+
+fn lexical(left: str, right: str) -> i64 {
+    bytes::Bytes::from_utf8(left).compare(bytes::Bytes::from_utf8(right))
+}
+
+fn numeric(left: str, right: str) -> i64 {
+    ? left.byte_len() < right.byte_len() { return -1; }
+    ? left.byte_len() > right.byte_len() { return 1; }
+    lexical(left, right)
+}
+
+// Inputs have already been validated. Core digits need no integer conversion.
+@fn compare(left: str, right: str) -> i64 {
+    $a = core(left).split(".");
+    $b = core(right).split(".");
+    $i: usize = 0;
+    * i < 3 {
+        $order = numeric(a[i], b[i]);
+        ? order != 0 { return order; }
+        i += 1;
+    }
+    $ap = pre(left);
+    $bp = pre(right);
+    ? ap == "" { return bp == "" ? { 0i64 }! { 1i64 }; }
+    ? bp == "" { return -1; }
+    $left_ids = ap.split(".");
+    $right_ids = bp.split(".");
+    i = 0;
+    * i < left_ids.len() && i < right_ids.len() {
+        $x = left_ids[i];
+        $y = right_ids[i];
+        $xn = digits(x);
+        $yn = digits(y);
+        ? xn && !yn { return -1; }
+        ? !xn && yn { return 1; }
+        $order = xn ? { numeric(x, y) }! { lexical(x, y) };
+        ? order != 0 { return order; }
+        i += 1;
+    }
+    ? left_ids.len() < right_ids.len() { return -1; }
+    ? left_ids.len() > right_ids.len() { return 1; }
+    0
+}
+
+fn operator(token: str) -> str {
+    ? token.starts(">=") || token.starts("<=") { return token.slice(0, 2); }
+    ? token.starts(">") || token.starts("<") || token.starts("=") || token.starts("^") || token.starts("~") { return token.slice(0, 1); }
+    ""
+}
+
+fn wildcard(text: str) -> bool { text == "*" || text == "x" || text == "X" }
+
+fn partial(text: str) -> bool {
+    $parts = text.split(".");
+    ? parts.len() > 3 { return false; }
+    $any = false;
+    * part:parts {
+        ? wildcard(part) { any = true; }
+        !? any || !number(part) { return false; }
+    }
+    any || parts.len() < 3
+}
+
+fn partial_number(text: str) -> bool {
+    $parts = text.split(".");
+    ? parts.len() > 2 { return false; }
+    * part:parts { ? !number(part) { return false; } }
+    true
+}
+
+fn tokens(branch: str) -> str[] {
+    $hyphen = branch.split(" - ");
+    ? hyphen.len() == 2 {
+        return [str::format(">={}", hyphen[0].trim()), str::format("<={}", hyphen[1].trim())];
+    }
+    branch.replace(",", " ").split(" ")
+}
+
+@fn valid_range(range: str) -> bool {
+    ? range == "" || range.byte_len() > 512 { return false; }
+    * branch:range.split("||") {
+        $count = 0;
+        * token:tokens(branch) {
+            ? token == "" { continue; }
+            count += 1;
+            $op = operator(token);
+            $bound = token.strip_prefix(op);
+            ? !valid(bound) && !(op == "" && partial(bound)) && !(op != "" && partial_number(bound)) { return false; }
+        }
+        ? count == 0 { return false; }
+    }
+    true
+}
+
+fn partial_matches(version: str, bound: str) -> bool {
+    $candidate = core(version).split(".");
+    $parts = bound.split(".");
+    $i: usize = 0;
+    * i < parts.len() {
+        ? wildcard(parts[i]) { return true; }
+        ? parts[i] != candidate[i] { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn partial_order(version: str, bound: str) -> i64 {
+    $candidate = core(version).split(".");
+    $parts = bound.split(".");
+    $i = 0usize;
+    * i < parts.len() {
+        $order = numeric(candidate[i], parts[i]);
+        ? order != 0 { return order; }
+        i += 1;
+    }
+    0
+}
+
+fn partial_rule(version: str, op: str, bound: str) -> bool {
+    $order = partial_order(version, bound);
+    ? op == ">=" { return order >= 0; }
+    ? op == "<=" { return order <= 0; }
+    ? op == ">" { return order > 0; }
+    ? op == "<" { return order < 0; }
+    ? op == "=" { return order == 0; }
+    $candidate = core(version).split(".");
+    $parts = bound.split(".");
+    ? candidate[0] != parts[0] { return false; }
+    ? parts.len() == 1 { return true; }
+    ? op == "~" || parts[0] == "0" { return candidate[1] == parts[1]; }
+    order >= 0
+}
+
+fn rule_matches(version: str, op: str, bound: str) -> bool {
+    ? !valid(bound) {
+        ? op == "" { return partial_matches(version, bound); }
+        return partial_rule(version, op, bound);
+    }
+    $order = compare(version, bound);
+    ? op == ">=" { return order >= 0; }
+    ? op == "<=" { return order <= 0; }
+    ? op == ">" { return order > 0; }
+    ? op == "<" { return order < 0; }
+    ? op == "" || op == "=" { return order == 0; }
+    ? order < 0 { return false; }
+    $candidate = core(version).split(".");
+    $minimum = core(bound).split(".");
+    ? candidate[0] != minimum[0] { return false; }
+    ? op == "^" && minimum[0] != "0" { return true; }
+    ? candidate[1] != minimum[1] { return false; }
+    op == "~" || minimum[1] != "0" || candidate[2] == minimum[2]
+}
+
+fn branch_matches(version: str, branch: str) -> bool {
+    $allowed = pre(version) == "";
+    * token:tokens(branch) {
+        ? token == "" { continue; }
+        $op = operator(token);
+        $bound = token.strip_prefix(op);
+        ? !rule_matches(version, op, bound) { return false; }
+        ? pre(bound) != "" && core(bound) == core(version) { allowed = true; }
+    }
+    allowed
+}
+
+@fn select(versions: str, range: str) -> str {
+    $best = "";
+    * version:versions.split("\n") {
+        ? !valid(version) { continue; }
+        $matches = false;
+        * branch:range.split("||") {
+            ? branch_matches(version, branch) { matches = true; break; }
+        }
+        ? !matches { continue; }
+        ? best == "" { best = version; continue; }
+        $order = compare(version, best);
+        // Build metadata does not affect precedence. A bytewise tie-breaker
+        // makes selection independent of the order returned by the registry.
+        ? order > 0 || (order == 0 && lexical(version, best) > 0) { best = version; }
+    }
+    best
+}

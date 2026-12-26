@@ -1,11 +1,11 @@
 # Venus
 
-Venus manages Vita projects on x86-64 GNU/Linux. Venus is built from three planets. Each planet has a `venus.toml` and a `src/` directory.
+Venus manages Vita projects on x86-64 GNU/Linux. The repository contains three planets and two executable targets, `venus` and `venus-registry`. Each planet has a `venus.toml` and a `src/` directory.
 
 | Planet | Source | Responsibility |
 | --- | --- | --- |
-| `venus` | `src/` | CLI commands, argument parsing and project scaffolding |
-| `project` | `planets/project/src/` | Read manifests, resolve targets, register dependencies and publish import maps |
+| `venus` | `src/` | CLI commands, project scaffolding and the HTTP registry service |
+| `project` | `planets/project/src/` | Read manifests, resolve targets, register dependencies and package library planets |
 | `toolchain` | `planets/toolchain/src/` | Check and build targets with the Vita compiler |
 
 The root executable imports `project` and `toolchain`. The toolchain also imports its sibling through its own manifest:
@@ -119,7 +119,7 @@ Inside a library, `venus check` checks its declarations and `venus build` writes
 
 ## Registry library planets
 
-A registry stores immutable published versions of library planets. By default Venus uses `$HOME/.venus/registry`. Set `VENUS_REGISTRY` to a writable directory to publish there or to an HTTP(S) base URL to download from a registry served as static files.
+A registry stores immutable published versions of library planets. By default Venus uses `$HOME/.venus/registry`. Set `VENUS_REGISTRY` to a local directory or an HTTP(S) base URL. A writable local directory supports publication directly; the `venus-registry` service supports authenticated HTTP publication.
 
 ```sh
 export VENUS_REGISTRY="$HOME/my-registry"
@@ -133,7 +133,7 @@ venus run
 
 If the library declares `namespace = "math"` in `[project]`, consumers use `venus add math/geometry@0.0.1`. The imported alias is the library name, and the qualified Vita import is also available.
 
-`venus publish` uses the library's manifest name, optional namespace, and exact `major.minor.patch` version. A second publication of the same identity and version is rejected. A published planet contains its UTF-8 project files, excluding hidden files and directories, build output, and local caches. Symlinks, nested projects, workspace dependencies, and ordinary path dependencies are rejected. Use `venus add` with a version to pin each registry dependency before publishing a library that depends on other planets.
+`venus publish` uses the library's manifest name, optional namespace, and semantic version (`major.minor.patch`, optionally followed by a prerelease and build metadata). A second publication of the same identity and version is rejected. A published planet contains its UTF-8 project files, excluding hidden files and directories, build output, and local caches. Symlinks, nested projects, workspace dependencies, and ordinary path dependencies are rejected. Use `venus add` with a version or range to pin each registry dependency before publishing a library that depends on other planets.
 
 Venus records the precise version and SHA-256 in an ordinary relative dependency path in `venus.toml`:
 
@@ -144,9 +144,46 @@ geometry = ".venus/registry/_/geometry/0.0.1/0123456789abcdef0123456789abcdef012
 
 The suffix here is illustrative. `venus add` computes the actual hash, verifies the manifest identity, and installs the library. Commit `venus.toml` and ignore `.venus/`, which contains downloaded sources. `venus fetch` reconstructs all pinned dependencies, including transitive dependencies and workspace members, after a fresh checkout. `venus check`, `venus build`, and `venus run` perform the same resolution when needed. Installed packages are checked against their pinned digest and contents on each resolution, so a working checkout can continue offline. If a cached package has changed, remove its directory and run `venus fetch`.
 
-A static HTTP(S) registry serves `<namespace>/<name>/<version>/planet.bundle`, with `_` used for planets without a namespace. Serve the registry directory produced by `venus publish` at the configured base URL. HTTP registries are download-only; use a local writable directory to prepare publications. The first `venus add` trusts the configured registry to supply the requested version. Use HTTPS for a remote registry and commit the resulting digest for subsequent reproducible builds. SHA-256 checking requires `sha256sum`, and HTTP(S) downloads require `curl`. Exact stable versions are supported; version ranges, pre-release versions, and authenticated remote publishing are outside this release.
+### Resolve a range
 
-Run `sh tests/registry.sh` with a checkout-local Venus executable to exercise local publishing, transitive resolution, offline builds, integrity checks, and HTTP downloads.
+An exact version, including any prerelease or build metadata, uses the corresponding artifact directly. The following range forms select the highest matching semantic version when `venus add` runs:
+
+| Requirement | Meaning |
+| --- | --- |
+| `1.2.3` | Exact published version |
+| `^1.2.3`, `^1.2` | Compatible version before the next breaking major, or the corresponding minor/patch boundary for `0.x.y` |
+| `~1.2.3`, `~1.2` | Same major and minor, at least the specified version |
+| `1.2`, `1.*`, `*` | Partial version or wildcard |
+| `>=1.2.3 <2.0.0` | All comparison bounds must match; commas also separate bounds |
+| `1.0 - 1.2` | Inclusive hyphen range, including partial endpoints |
+| `^1.2.3 || ^2.1.0` | Either alternative may match |
+
+Quote requirements containing shell metacharacters or spaces, for example `venus add 'math/geometry@^1.2.3'`. Ranges ignore prereleases unless a bound explicitly mentions a prerelease with the same major, minor, and patch as the candidate. Exact prerelease versions such as `1.2.3-rc.1` are accepted. Build metadata does not change semantic precedence; among equal-precedence candidates Venus deterministically chooses the bytewise greatest complete version string.
+
+After selection Venus records the exact version and digest in `venus.toml`. Fetch and build continue using that pin even when the registry gains later versions. The first add trusts the configured registry; commit the pin for subsequent reproducible builds.
+
+### Run a remote registry
+
+Build the self-hosted registry executable from this checkout or use the `venus-registry-x86_64-unknown-linux-gnu` release artifact and its checksum:
+
+```sh
+venus build venus-registry --release
+./build/release/venus-registry --directory "$HOME/my-registry" --bind 127.0.0.1 --port 8080
+```
+
+By default the listener is `127.0.0.1:8080`. Without `VENUS_REGISTRY_TOKEN` the service permits public downloads only. To enable publishing, set the same secret bearer token in the registry server and publisher environments, for example a 32-byte random value generated with `openssl rand -hex 32` and stored in your secret manager. Tokens must contain 32–256 URL-safe characters. Start the server with the secret in its environment, then in the publisher's shell configure its URL:
+
+```sh
+export VENUS_REGISTRY=http://127.0.0.1:8080
+cd geometry
+venus publish
+```
+
+Use HTTP only for a loopback publication. For network deployment, place the service behind a TLS-terminating reverse proxy on the same host, forward the `Authorization` header and `PUT` requests, and configure the client with the public HTTPS base URL. If the registry is mounted at a URL prefix, strip that prefix before forwarding requests to the service. Allow up to 8 MiB per published bundle and enough time for package validation. The registry serves one request at a time, limits request headers to 16 KiB and network request time to ten seconds, and isolates package validation with a 30-second deadline. The remote bundle limit is 4,096 files, with paths up to 1,024 bytes and 32 components. The underlying registry directory must be writable by the service account. This deployment uses a single publisher token for the registry and public unauthenticated downloads.
+
+The protocol uses `GET <namespace>/<name>/<version>/planet.bundle` for an artifact, `GET <namespace>/<name>/versions` for the newline-separated version index, and authenticated `PUT <namespace>/<name>/<version>/planet.bundle` to publish. The service verifies package identity and canonical contents before atomic publication, and returns a conflict for an existing version. `_` denotes the empty namespace. Local publication also refreshes the static `versions` file, so the resulting directory can be served by an ordinary read-only HTTP(S) file server. Older static registries still support exact lookups and can supply a newline-separated `versions` index to enable ranges.
+
+SHA-256 checking requires `sha256sum`, HTTP(S) clients require `curl`, and the registry service uses `timeout` from GNU coreutils to bound package validation. Run `sh tests/registry.sh` and `sh tests/remote_registry.sh` with checkout-local `./venus` and `./venus-registry` executables to exercise local and remote publishing, deterministic resolution, integrity, authentication, and malformed-request rejection.
 
 ## Workspaces and output directories
 

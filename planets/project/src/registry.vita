@@ -3,41 +3,43 @@
 #layout;
 #manifest;
 #targets;
+#semver;
 
 @fn is_reference(relative: str) -> bool { relative.starts(".venus/registry/") }
 
 struct Planet { namespace: str, name: str, version: str }
 
-fn valid_version(version: str) -> bool {
-    $parts = version.split(".");
-    ? parts.len() != 3 { return false; }
-    * part:parts {
-        ? part == "" { return false; }
-        $i: usize = 0;
-        * i < part.byte_len() {
-            ? string::find_ascii(part, i, "0123456789") != i { return false; }
-            i += 1;
-        }
-        ? part.byte_len() > 1 && part.starts("0") { return false; }
-    }
-    true
+@fn valid_package(namespace: str, name: str) -> bool {
+    namespace.byte_len() <= 255 && name.byte_len() <= 255 &&
+        (namespace == "_" || layout::is_identifier(namespace)) && layout::is_name(name)
+}
+
+@fn valid_identity(namespace: str, name: str, version: str) -> bool {
+    valid_package(namespace, name) && semver::valid(version)
 }
 
 fn identity(namespace: str, name: str, version: str) -> Planet {
-    ? (namespace != "_" && !layout::is_identifier(namespace)) || !layout::is_name(name) || !valid_version(version) {
-        diagnostic::fail("use a planet reference of the form [namespace/]name@major.minor.patch");
-    }
+    ? !valid_identity(namespace, name, version) { diagnostic::fail("invalid planet identity or semantic version"); }
     .{ namespace = namespace, name = name, version = version }
 }
 
-fn reference(text: str) -> Planet {
+fn reference(text: str, work: str) -> Planet {
     $parts = text.split("@");
-    ? parts.len() != 2 { diagnostic::fail("expected [namespace/]name@major.minor.patch"); }
+    ? parts.len() != 2 { diagnostic::fail("expected [namespace/]name@version-or-range"); }
     $names = parts[0].split("/");
-    ? names.len() == 1 { return identity("_", names[0], parts[1]); }
-    ? names.len() == 2 && names[0] != "_" { return identity(names[0], names[1], parts[1]); }
-    diagnostic::fail("expected [namespace/]name@major.minor.patch");
-    identity("_", "", "")
+    $namespace = "_";
+    $name = names[0];
+    ? names.len() == 2 && names[0] != "_" { namespace = names[0]; name = names[1]; }
+    !? names.len() != 1 { diagnostic::fail("expected [namespace/]name@version-or-range"); }
+    ? !valid_package(namespace, name) { diagnostic::fail("invalid planet name"); }
+    $requested = parts[1];
+    // Exact versions retain the direct artifact lookup used by static registries.
+    ? semver::valid(requested) { return identity(namespace, name, requested); }
+    ? !semver::valid_range(requested) { diagnostic::fail("invalid semantic version range"); }
+    $versions = available(namespace, name, work);
+    $version = semver::select(versions, requested);
+    ? version == "" { diagnostic::fail(str::format("no published version of {name} matches {requested}")); }
+    identity(namespace, name, version)
 }
 
 fn key(planet: Planet) -> str {
@@ -65,7 +67,62 @@ fn source() -> str {
     str::format("{home}/.venus/registry")
 }
 
-fn remote(registry: str) -> bool { registry.starts("https://") || registry.starts("http://") }
+@fn remote(registry: str) -> bool { registry.starts("https://") || registry.starts("http://") }
+
+fn remote_url(registry: str, suffix: str) -> str {
+    $authority = registry.after("://").before("/");
+    ? authority == "" || authority.contains("@") || registry.contains("?") || registry.contains("#") || string::find_control(registry, 0) != registry.byte_len() {
+        diagnostic::fail("registry URL must contain a host and base path without credentials, query or fragment");
+    }
+    path::join(registry, suffix)
+}
+
+@fn valid_token(token: str) -> bool {
+    ? token.byte_len() < 32 || token.byte_len() > 256 { return false; }
+    $i: usize = 0;
+    * i < token.byte_len() {
+        ? token.find_ascii(i, "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~") != i { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn secure_upload(registry: str) -> bool {
+    ? registry.starts("https://") { return true; }
+    $authority = registry.after("://").before("/");
+    $host = authority.before(":");
+    host == "127.0.0.1" || host == "localhost" || authority == "[::1]" || authority.starts("[::1]:")
+}
+
+@fn max_bundle_size() -> usize { 8388608 }
+
+@fn local_versions(base: str, namespace: str, name: str) -> str {
+    ? !valid_package(namespace, name) { return ""; }
+    $directory = str::format("{base}/{namespace}/{name}");
+    ? !file::is_dir(directory) || file::absolute(directory) != directory { return ""; }
+    $output = "";
+    $entries = file::list_dir(directory) => { Ok(value) => value, Err(_) => { return ""; } };
+    * version:entries {
+        ? !semver::valid(version) { continue; }
+        $bundle = str::format("{directory}/{version}/planet.bundle");
+        ? file::is_file(bundle) && file::absolute(bundle) == bundle { output = str::format("{output}{version}\n"); }
+    }
+    output
+}
+
+fn available(namespace: str, name: str, work: str) -> str {
+    $registry = source();
+    ? !remote(registry) {
+        ? !file::is_dir(registry) { return ""; }
+        return local_versions(file::absolute(registry), namespace, name);
+    }
+    $url = remote_url(registry, str::format("{namespace}/{name}/versions"));
+    $destination = str::format("{work}/versions");
+    ? process::run("curl", ["--disable", "--fail", "--silent", "--show-error", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "30", "--max-filesize", "1048576", "--output", destination, "--", url]) != 0 {
+        diagnostic::fail("cannot read registry version index");
+    }
+    file::read(destination)
+}
 
 fn digest(file_path: str, work: str) -> str {
     $out = str::format("{work}/sha256");
@@ -87,11 +144,14 @@ fn canonical_directory(directory: str) {
 }
 
 fn safe_component(component: str) -> bool {
-    component != "" && !component.starts(".") && string::find_control(component, 0) == component.byte_len()
+    component != "" && component.byte_len() <= 255 && !component.starts(".") && string::find_control(component, 0) == component.byte_len()
 }
 
-fn safe_path(relative: str) -> bool {
-    * component:relative.split("/") {
+fn safe_path(relative: str, limited: bool) -> bool {
+    ? limited && relative.byte_len() > 1024 { return false; }
+    $components = relative.split("/");
+    ? limited && components.len() > 32 { return false; }
+    * component:components {
         ? !safe_component(component) { return false; }
     }
     true
@@ -163,21 +223,27 @@ fn pack(directory: str, publishing: bool) -> str {
     str::format("venus-planet-v1\n{tree}")
 }
 
-fn unpack(bundle: str, directory: str) {
-    ? !bundle.starts("venus-planet-v1\n") { diagnostic::fail("unsupported planet bundle format"); }
-    $rows = string::after(bundle, "\n");
-    * rows != "" {
-        ? !rows.contains("\n") { diagnostic::fail("truncated planet bundle"); }
-        $row = string::before(rows, "\n");
-        rows = string::after(rows, "\n");
-        $parts = row.split("\t");
-        ? parts.len() != 2 { diagnostic::fail("invalid planet bundle entry"); }
-        $relative = parts[0];
-        ? !safe_path(relative) { diagnostic::fail(str::format("unsafe planet bundle path: {relative}")); }
+fn unpack(bundle: str, directory: str, limited: bool) {
+    $header = "venus-planet-v1\n";
+    ? !bundle.starts(header) { diagnostic::fail("unsupported planet bundle format"); }
+    $position = header.byte_len();
+    $count = 0usize;
+    * position < bundle.byte_len() {
+        count += 1;
+        ? limited && count > 4096 { diagnostic::fail("planet bundle exceeds file count limit"); }
+        $end = string::find_ascii(bundle, position, "\n");
+        ? end == bundle.byte_len() { diagnostic::fail("truncated planet bundle"); }
+        $row = string::slice(bundle, position, end);
+        position = end + 1;
+        ? !row.contains("\t") { diagnostic::fail("invalid planet bundle entry"); }
+        $relative = string::before(row, "\t");
+        $encoded = string::after(row, "\t");
+        ? encoded.contains("\t") { diagnostic::fail("invalid planet bundle entry"); }
+        ? !safe_path(relative, limited) { diagnostic::fail(str::format("unsafe planet bundle path: {relative}")); }
         $full = str::format("{directory}/{relative}");
         ? file::exists(full) { diagnostic::fail(str::format("duplicate planet bundle path: {relative}")); }
         layout::ensure_tree(path::parent(full));
-        $data = bytes::Bytes::from_hex(parts[1]).unwrap().to_utf8().unwrap();
+        $data = bytes::Bytes::from_hex(encoded).unwrap().to_utf8().unwrap();
         file::create(full, data);
     }
 }
@@ -186,8 +252,8 @@ fn download(planet: Planet, destination: str) {
     $registry = source();
     $suffix = str::format("{}/planet.bundle", key(planet));
     ? remote(registry) {
-        $url = path::join(registry, suffix);
-        ? process::run("curl", ["--fail", "--silent", "--show-error", "--proto", "=http,https", "--output", destination, "--", url]) != 0 {
+        $url = remote_url(registry, suffix);
+        ? process::run("curl", ["--disable", "--fail", "--silent", "--show-error", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "30", "--output", destination, "--", url]) != 0 {
             diagnostic::fail(str::format("cannot fetch planet {}", key(planet)));
         }
     }! {
@@ -230,7 +296,7 @@ fn install(root: str, relative: str, locked: LockedPlanet, bundle_path: str) -> 
     canonical_directory(parent);
     $directory = temporary(parent);
     $bundle = file::read(bundle_path);
-    unpack(bundle, directory);
+    unpack(bundle, directory, false);
     verify_package(directory, locked.planet);
     ? pack(directory, false) != bundle { diagnostic::fail("invalid or noncanonical planet bundle"); }
     file::create(str::format("{directory}/.venus.bundle"), bundle);
@@ -254,8 +320,8 @@ fn install(root: str, relative: str, locked: LockedPlanet, bundle_path: str) -> 
 }
 
 @fn add(root: str, spec: str) -> str {
-    $planet = reference(spec);
     $work = temporary("/tmp");
+    $planet = reference(spec, work);
     $bundle = str::format("{work}/planet.bundle");
     download(planet, bundle);
     $hash = digest(bundle, work);
@@ -268,6 +334,53 @@ fn install(root: str, relative: str, locked: LockedPlanet, bundle_path: str) -> 
     relative
 }
 
+fn validate_bundle(bundle: str, planet: Planet, parent: str, limited: bool) {
+    $snapshot = temporary(parent);
+    unpack(bundle, snapshot, limited);
+    verify_package(snapshot, planet);
+    ? pack(snapshot, false) != bundle { diagnostic::fail("invalid or noncanonical planet bundle"); }
+    discard(snapshot);
+}
+
+@fn store(base: str, namespace: str, name: str, version: str, bundle_path: str, limited: bool) {
+    $planet = identity(namespace, name, version);
+    $bundle = file::read(bundle_path);
+    ? limited && bundle.byte_len() > max_bundle_size() { diagnostic::fail("planet bundle exceeds registry size limit"); }
+    validate_bundle(bundle, planet, path::parent(bundle_path), limited);
+    $destination = str::format("{base}/{}", key(planet));
+    $parent = path::parent(destination);
+    canonical_directory(parent);
+    // Serialize publications for one planet so the static version index is
+    // refreshed after each successful immutable artifact publication.
+    file::lock_directory(parent);
+    ? file::exists(destination) { diagnostic::fail(str::format("planet version already published: {}", key(planet))); }
+    $temp = temporary(parent);
+    file::create(str::format("{temp}/planet.bundle"), bundle);
+    ? !file::publish_dir(temp, destination) {
+        discard(temp);
+        diagnostic::fail(str::format("planet version already published: {}", key(planet)));
+    }
+    $index = str::format("{parent}/versions");
+    file::try_write(index, local_versions(base, namespace, name)) => {
+        Ok(_) => {},
+        Err(_) => { process::error("published planet; static version index could not be refreshed"); },
+    };
+}
+
+fn upload(registry: str, planet: Planet, file_path: str, work: str) {
+    $url = remote_url(registry, str::format("{}/planet.bundle", key(planet)));
+    ? !secure_upload(registry) { diagnostic::fail("remote publication requires HTTPS or an HTTP loopback registry"); }
+    $token = process::env("VENUS_REGISTRY_TOKEN");
+    ? !valid_token(token) { diagnostic::fail("set VENUS_REGISTRY_TOKEN to a 32–256 character URL-safe bearer token"); }
+    // Curl reads the secret from a file inside a private temporary directory.
+    // Its process arguments contain only the filename.
+    $header = str::format("{work}/headers");
+    file::create(header, str::format("Authorization: Bearer {token}\n"));
+    $status = process::run("curl", ["--disable", "--fail", "--silent", "--show-error", "--proto", "=http,https", "--connect-timeout", "5", "--max-time", "45", "--max-filesize", "65536", "--noproxy", "127.0.0.1,localhost,::1", "--request", "PUT", "--header", str::format("@{header}"), "--header", "Expect:", "--header", "Content-Type: application/vnd.venus.planet", "--data-binary", str::format("@{file_path}"), "--output", str::format("{work}/response"), "--", url]);
+    file::remove_file(header);
+    ? status != 0 { diagnostic::fail("registry rejected publication"); }
+}
+
 @fn publish(root: str) -> str {
     $package = manifest::load(root);
     ? package.namespace == "_" { diagnostic::fail("planet namespace '_' is reserved"); }
@@ -275,25 +388,24 @@ fn install(root: str, relative: str, locked: LockedPlanet, bundle_path: str) -> 
     $planet = identity(namespace, package.project, package.version);
     verify_package(root, planet);
     $registry = source();
-    ? remote(registry) { diagnostic::fail("publishing requires a writable local registry directory"); }
-    layout::ensure_tree(registry);
-    $base = file::absolute(registry);
-    ? base == root || base.starts(str::format("{root}/")) { diagnostic::fail("registry must be outside the publishing project"); }
-    $destination = str::format("{base}/{}", key(planet));
-    $parent = path::parent(destination);
-    canonical_directory(parent);
-    ? file::exists(destination) { diagnostic::fail(str::format("planet version already published: {}", key(planet))); }
-    $bundle = pack(root, true);
-    $temp = temporary(parent);
-    $snapshot = temporary("/tmp");
-    unpack(bundle, snapshot);
-    verify_package(snapshot, planet);
-    discard(snapshot);
-    file::create(str::format("{temp}/planet.bundle"), bundle);
-    ? !file::publish_dir(temp, destination) {
-        discard(temp);
-        diagnostic::fail(str::format("planet version already published: {}", key(planet)));
+    $base = "";
+    ? !remote(registry) {
+        layout::ensure_tree(registry);
+        base = file::absolute(registry);
+        ? base == root || base.starts(str::format("{root}/")) { diagnostic::fail("registry must be outside the publishing project"); }
     }
+    $bundle = pack(root, true);
+    ? remote(registry) && bundle.byte_len() > max_bundle_size() { diagnostic::fail("planet bundle exceeds registry size limit"); }
+    $work = temporary("/tmp");
+    $file_path = str::format("{work}/planet.bundle");
+    file::create(file_path, bundle);
+    ? remote(registry) {
+        validate_bundle(bundle, planet, work, true);
+        upload(registry, planet, file_path, work);
+    }! {
+        store(base, namespace, planet.name, planet.version, file_path, false);
+    }
+    discard(work);
     $name = planet.name;
     $version = planet.version;
     ? namespace == "_" { return str::format("{name}@{version}"); }

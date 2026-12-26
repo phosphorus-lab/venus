@@ -2,7 +2,7 @@
 #project;
 
 @fn execute() {
-    ? process::argc() != 3 { project::fail("usage: venus add <project-directory | [namespace/]name@version>"); }
+    ? process::argc() != 3 { project::fail("usage: venus add <project-directory | [namespace/]name@version-or-range>"); }
     $root = project::root();
     $argument = process::arg(2);
     ? !file::is_dir(argument) && argument.contains("@") {

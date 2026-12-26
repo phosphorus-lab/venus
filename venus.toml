@@ -6,6 +6,10 @@ version = "0.0.2"
 source_dir = "src"
 entry = "main.vita"
 
+[target.venus-registry]
+source_dir = "src/registry_server"
+entry = "main.vita"
+
 [dependencies]
 project = "planets/project"
 toolchain = "planets/toolchain"

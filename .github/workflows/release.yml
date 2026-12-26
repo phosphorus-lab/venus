@@ -18,6 +18,7 @@ permissions:
 
 env:
   ASSET: venus-x86_64-unknown-linux-gnu
+  REGISTRY_ASSET: venus-registry-x86_64-unknown-linux-gnu
 
 jobs:
   build:
@@ -49,19 +50,23 @@ jobs:
           CHANNEL_TAG: ${{ inputs.channel_tag }}
         run: |
           "$VITAC" -O2 src/main.vita -o ./venus
+          "$VITAC" -O2 src/registry_server/main.vita -o ./venus-registry
           python3 tests/compiler_lookup.py
           python3 tests/progress.py
           sh tests/smoke.sh
           sh tests/incremental.sh
           sh tests/registry.sh
+          sh tests/remote_registry.sh
           sh tests/fmt.sh
           ./venus build --release
+          ./venus build venus-registry --release
           mkdir dist
           install -m755 build/release/venus "dist/$ASSET"
+          install -m755 build/release/venus-registry "dist/$REGISTRY_ASSET"
           version=$(sed -n 's/^version = "\([^"]*\)"$/\1/p' venus.toml)
           test "$(dist/"$ASSET" --version)" = "venus $version"
           if [[ "$CHANNEL_TAG" == v*-beta.* ]]; then test "${CHANNEL_TAG%%-beta.*}" = "v$version"; fi
-          (cd dist && sha256sum "$ASSET" > "$ASSET.sha256")
+          (cd dist && sha256sum "$ASSET" > "$ASSET.sha256" && sha256sum "$REGISTRY_ASSET" > "$REGISTRY_ASSET.sha256")
           sh tests/installer.sh "dist/$ASSET"
       - uses: actions/upload-artifact@v4
         with:

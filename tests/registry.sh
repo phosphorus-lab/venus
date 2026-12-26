@@ -102,6 +102,13 @@ done
 export VENUS_REGISTRY="http://127.0.0.1:$(cat "$work/port")"
 "$venus" fetch
 test "$("$venus" run)" = 42
+(
+    cd "$work"
+    "$venus" new static-range
+    cd static-range
+    "$venus" add 'geometry@0.*'
+    grep -F '/_/geometry/0.0.1/' venus.toml
+)
 # Invalid identity and traversal paths cannot be installed.
 export VENUS_REGISTRY="$work/registry"
 mkdir -p "$VENUS_REGISTRY/_/wrong/0.0.1"
