@@ -1,0 +1,48 @@
+#stdlib::{process, string};
+#project;
+
+fn locate() -> str {
+    $configured = process::env("VITAFMT");
+    ? configured != "" { return configured; }
+    $installed = process::which("vitafmt");
+    ? installed != "" { return installed; }
+    project::fail("cannot find vitafmt; set VITAFMT or add vitafmt to PATH");
+    ""
+}
+
+@fn execute() {
+    $check = false;
+    $selected = "";
+    $i = 2;
+    * i < process::argc() {
+        $arg = process::arg(i);
+        ? arg == "--check" && !check { check = true; }
+        !? selected == "" && project::is_name(arg) { selected = arg; }
+        ! { project::fail("usage: venus fmt [target-or-member] [--check]"); }
+        i += 1;
+    }
+    $files = project::sources_to_format(project::root(), selected);
+    ? files == "\n" { project::fail("no declared Vita source files found"); }
+    $formatter = locate();
+    $flag = check ? { "--check" }! { "--write" };
+    $paths = files.split("\n");
+    $index = 1usize;
+    $status = 0;
+    // Batch absolute file paths to keep large workspaces below the host's
+    // total process argument size limit.
+    * index < paths.len() - 1 {
+        $remaining = paths.len() - index - 1;
+        $count = remaining.min(128);
+        $arguments = [""; count + 1];
+        arguments[0] = flag;
+        $j = 0usize;
+        * j < count {
+            arguments[j + 1] = paths[index + j];
+            j += 1;
+        }
+        $code = process::run(formatter, arguments);
+        ? code != 0 { status = code; }
+        index += count;
+    }
+    process::exit(status);
+}

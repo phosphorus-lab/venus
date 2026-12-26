@@ -1,0 +1,76 @@
+#stdlib::{file, path, string};
+#diagnostic;
+#layout;
+#manifest;
+#targets;
+
+fn add_file(files: str, source: str) -> str {
+    ? !layout::cache_path_ok(source) { diagnostic::fail(str::format("unsupported source path: {source}")); }
+    ? files.contains(str::format("\n{source}\n")) { return files; }
+    str::format("{files}{source}\n")
+}
+
+fn walk(root: str, directory: str, output: str, files: str) -> str {
+    $result = files;
+    * entry:file::list_dir(directory).unwrap() {
+        ? entry.starts(".") { continue; }
+        $source = path::join(directory, entry);
+        ? !file::exists(source) || file::absolute(source) != source { continue; }
+        ? file::is_dir(source) {
+            // Another planet owns its own source tree. Also exclude generated
+            // output, even if the configured source directory is the root.
+            ? source == output || source == str::format("{root}/build") || file::is_file(layout::manifest_path(source)) { continue; }
+            result = walk(root, source, output, result);
+        }!? file::is_file(source) && entry.ends(".vita") {
+            result = add_file(result, source);
+        }
+    }
+    result
+}
+
+fn collect_tree(root: str, package, section: str, entry: str, output: str, files: str) -> str {
+    $relative = manifest::field(package.source_dirs, section);
+    $directory = root;
+    ? relative != "" { directory = file::absolute(str::format("{root}/{relative}")); }
+    // The declared tree itself must belong to the planet, independently of
+    // the entry's canonical path (the entry might be a symbolic link).
+    $owner = directory;
+    * owner != root {
+        $parent = path::parent(owner);
+        ? parent == owner || file::is_file(layout::manifest_path(owner)) {
+            diagnostic::fail(str::format("source tree is outside the owning project: {directory}"));
+        }
+        owner = parent;
+    }
+    $result = walk(root, directory, output, files);
+    // An explicitly declared entry can use a nonstandard filename or be a
+    // symlink within this planet. The checked entry is always included.
+    add_file(result, entry)
+}
+
+@fn collect(root: str, selected: str, output: str, files: str) -> str {
+    $package = manifest::load(root);
+    $result = files;
+    ? selected != "" {
+        ? targets::has_target(package, selected) {
+            $section = str::format("target.{selected}");
+            return collect_tree(root, package, section, targets::target(root, package, selected), output, result);
+        }
+        ? selected == package.project && package.library != "" {
+            return collect_tree(root, package, "lib", targets::library(root, package), output, result);
+        }
+        diagnostic::fail(str::format("unknown target: {selected}"));
+    }
+    ? package.library != "" {
+        result = collect_tree(root, package, "lib", targets::library(root, package), output, result);
+    }
+    $rows = string::after(package.entries, "\n");
+    * rows != "" {
+        $row = string::before(rows, "\n");
+        $name = string::before(row, "\t");
+        rows = string::after(rows, "\n");
+        $section = str::format("target.{name}");
+        result = collect_tree(root, package, section, targets::target(root, package, name), output, result);
+    }
+    result
+}

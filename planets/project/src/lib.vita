@@ -8,6 +8,7 @@
 #registry;
 #stdlib::string;
 #targets;
+#format_sources;
 
 @fn root() -> str { layout::root() }
 @fn is_name(name: str) -> bool { layout::is_name(name) }
@@ -52,6 +53,30 @@ struct BuildSettings { members: str, directory: str, alias: str, member_path: st
     }
     dir = layout::target_directory(owner, dir);
     .{ members = package.members, directory = dir, alias = alias, member_path = relative, default_name = package.project }
+}
+
+@fn sources_to_format(root: str, selected: str) -> str {
+    $settings = build_settings(root);
+    $output = settings.directory;
+    ? file::is_dir(output) { output = file::absolute(output); }
+    ? settings.members == "\n" || settings.default_name != "" {
+        return format_sources::collect(root, selected, output, "\n");
+    }
+    $rows = string::after(settings.members, "\n");
+    $files = "\n";
+    $found = false;
+    * rows != "" {
+        $row = string::before(rows, "\n");
+        $alias = string::before(row, "\t");
+        $relative = string::after(row, "\t");
+        rows = string::after(rows, "\n");
+        ? selected != "" && selected != alias { continue; }
+        found = true;
+        $member = file::absolute(str::format("{root}/{relative}"));
+        files = format_sources::collect(member, "", output, files);
+    }
+    ? !found { diagnostic::fail("unknown workspace member"); }
+    files
 }
 
 struct Target {

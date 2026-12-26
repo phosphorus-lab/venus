@@ -52,6 +52,7 @@ jobs:
           sh tests/smoke.sh
           sh tests/incremental.sh
           sh tests/registry.sh
+          sh tests/fmt.sh
           ./venus build --release
           mkdir dist
           install -m755 build/release/venus "dist/$ASSET"

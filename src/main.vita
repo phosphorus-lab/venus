@@ -1,6 +1,7 @@
 #stdlib::{io, process};
 #build;
 #clean;
+#fmt;
 #add;
 #new;
 #project;
@@ -13,6 +14,7 @@ fn usage() {
     io::writeln("  venus add <project-directory | [namespace/]name@version>");
     io::writeln("  venus publish");
     io::writeln("  venus fetch");
+    io::writeln("  venus fmt [target-or-member] [--check]");
     io::writeln("  venus check [target-or-member]");
     io::writeln("  venus build [target-or-member] [--release]");
     io::writeln("  venus run [target-or-member] [--release] [-- program-arguments...]");
@@ -33,6 +35,7 @@ fn main() {
         $name = project::publish(project::root());
         io::writeln(str::format("Published {name}"));
     }
+    !? action == "fmt" { fmt::execute(); }
     !? action == "fetch" {
         ? process::argc() != 2 { project::fail("usage: venus fetch"); }
         project::fetch(project::root());

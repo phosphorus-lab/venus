@@ -176,6 +176,18 @@ From a workspace-only root, `venus check` or `venus build` processes every membe
 
 During an interactive `venus build`, the active planet appears beside a horizontal track and the completion count. A single-target build counts compiler units, including cached units and a native companion when present, plus one step for linking an executable. The workspace display counts finished targets when building several together. The moon cycles through phases while each target builds. The solid portion shows completed work and the dotted portion shows the remainder. Completed lines include the planet name, its declared version when available, and its directory (relative to the workspace for members). The final `Ready` line reports total elapsed build time. Up-to-date targets show `Steady`, and executable links show `Linked`. Compiler diagnostics stay in the terminal history. Redirected output retains one artifact path per line. `NO_COLOR` disables colors and `TERM=dumb` disables the animation.
 
+## Format source files
+
+Install `vitafmt` and add it to `PATH`, or set `VITAFMT` to the formatter executable. Run `venus fmt` in a project to format its library and target source trees. `venus fmt inspect` selects a named target. From a workspace-only root, `venus fmt` formats all listed members, and `venus fmt math` selects the member with alias `math`.
+
+```sh
+venus fmt
+venus fmt --check
+venus fmt inspect --check
+```
+
+Default mode writes the formatted Vita sources. The `--check` flag reports a nonzero exit status when formatting changes are needed, leaving the files intact. Venus skips hidden directories, generated build output, cached dependencies, and nested projects within a source tree. The formatter does not require a build or a registry fetch.
+
 ## Incremental builds
 
 Venus compiles the root and its dependencies into separate native objects. Targets built from the same project share a cache in `build/debug/incremental/` or `build/release/incremental/`. A repeat build resolves imports and validates cached inputs and outputs. When they match, Venus reuses the executable. After an edit, Vita rechecks the program and recompiles the objects whose generated code or native compile inputs changed, then relinks if needed. An API or generic specialization change can affect several planets.
