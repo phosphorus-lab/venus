@@ -2,6 +2,7 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname "$0")/.." && pwd)
 venus=$root/venus
+real_formatter=${VITAFMT:-}
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
 cd "$work"
@@ -111,4 +112,19 @@ cd two
 printf '%s\n' UNFORMATTED > src/lib.vita
 "$venus" fmt two
 grep -Fx FORMATTED src/lib.vita
+# The release workflow also exercises the actual self-hosted Vita formatter.
+if [ -n "$real_formatter" ]; then
+    cd "$work"
+    "$venus" new actual-formatter
+    cd actual-formatter
+    printf '%s\n' 'fn main(){print(42);}' > src/main.vita
+    cp src/main.vita "$work/unformatted"
+    export VITAFMT="$real_formatter"
+    if "$venus" fmt --check; then exit 1; fi
+    cmp src/main.vita "$work/unformatted"
+    "$venus" fmt
+    "$venus" fmt --check
+    grep -Fx 'fn main() {' src/main.vita
+    test "$("$venus" run --release)" = 42
+fi
 printf '%s\n' 'Venus formatter tests passed'

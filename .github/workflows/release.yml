@@ -30,7 +30,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: phosphorus-lab/vita
-          ref: b80066ca6c4498365f94e9d16beaad497883c970
+          ref: 9a3e9782dfea3c0b8ae8cf96edaa4770ee7bbfc7
           path: .toolchain/vita
           persist-credentials: false
       - name: Prepare the Vita compiler
@@ -42,6 +42,8 @@ jobs:
           cd .toolchain/vita
           cargo +stable build --release -p vitac --locked --offline
           echo "VITAC=$PWD/target/release/vitac" >> "$GITHUB_ENV"
+          target/release/vitac -O2 selfhost/src/main.vita -o target/release/vitafmt
+          echo "VITAFMT=$PWD/target/release/vitafmt" >> "$GITHUB_ENV"
       - name: Build Venus and exercise the packaged executable
         env:
           CHANNEL_TAG: ${{ inputs.channel_tag }}
