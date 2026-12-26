@@ -51,6 +51,7 @@ jobs:
           python3 tests/progress.py
           sh tests/smoke.sh
           sh tests/incremental.sh
+          sh tests/registry.sh
           ./venus build --release
           mkdir dist
           install -m755 build/release/venus "dist/$ASSET"

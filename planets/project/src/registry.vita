@@ -1,0 +1,301 @@
+#stdlib::{bytes, file, path, process, string};
+#diagnostic;
+#layout;
+#manifest;
+#targets;
+
+@fn is_reference(relative: str) -> bool { relative.starts(".venus/registry/") }
+
+struct Planet { namespace: str, name: str, version: str }
+
+fn valid_version(version: str) -> bool {
+    $parts = version.split(".");
+    ? parts.len() != 3 { return false; }
+    * part:parts {
+        ? part == "" { return false; }
+        $i: usize = 0;
+        * i < part.byte_len() {
+            ? string::find_ascii(part, i, "0123456789") != i { return false; }
+            i += 1;
+        }
+        ? part.byte_len() > 1 && part.starts("0") { return false; }
+    }
+    true
+}
+
+fn identity(namespace: str, name: str, version: str) -> Planet {
+    ? (namespace != "_" && !layout::is_identifier(namespace)) || !layout::is_name(name) || !valid_version(version) {
+        diagnostic::fail("use a planet reference of the form [namespace/]name@major.minor.patch");
+    }
+    .{ namespace = namespace, name = name, version = version }
+}
+
+fn reference(text: str) -> Planet {
+    $parts = text.split("@");
+    ? parts.len() != 2 { diagnostic::fail("expected [namespace/]name@major.minor.patch"); }
+    $names = parts[0].split("/");
+    ? names.len() == 1 { return identity("_", names[0], parts[1]); }
+    ? names.len() == 2 && names[0] != "_" { return identity(names[0], names[1], parts[1]); }
+    diagnostic::fail("expected [namespace/]name@major.minor.patch");
+    identity("_", "", "")
+}
+
+fn key(planet: Planet) -> str {
+    $namespace = planet.namespace;
+    $name = planet.name;
+    $version = planet.version;
+    str::format("{namespace}/{name}/{version}")
+}
+
+fn valid_digest(digest: str) -> bool {
+    ? digest.byte_len() != 64 { return false; }
+    $i: usize = 0;
+    * i < 64 {
+        ? string::find_ascii(digest, i, "0123456789abcdef") != i { return false; }
+        i += 1;
+    }
+    true
+}
+
+fn source() -> str {
+    $registry = process::env("VENUS_REGISTRY");
+    ? registry != "" { return registry; }
+    $home = process::env("HOME");
+    ? home == "" { diagnostic::fail("set VENUS_REGISTRY to the registry directory or HTTP(S) URL"); }
+    str::format("{home}/.venus/registry")
+}
+
+fn remote(registry: str) -> bool { registry.starts("https://") || registry.starts("http://") }
+
+fn digest(file_path: str, work: str) -> str {
+    $out = str::format("{work}/sha256");
+    // The command is constant; paths are passed as positional parameters.
+    ? process::run("sh", ["-c", "sha256sum < \"$1\" > \"$2\"", "sh", file_path, out]) != 0 {
+        diagnostic::fail("cannot compute planet SHA-256; install sha256sum");
+    }
+    $hash = string::before(file::read(out), " ");
+    ? !valid_digest(hash) { diagnostic::fail("invalid SHA-256 output"); }
+    hash
+}
+
+fn canonical_directory(directory: str) {
+    ? !file::is_dir(directory) {
+        canonical_directory(path::parent(directory));
+        file::ensure_dir(directory);
+    }
+    ? file::absolute(directory) != directory { diagnostic::fail(str::format("registry directory traverses a symbolic link: {directory}")); }
+}
+
+fn safe_component(component: str) -> bool {
+    component != "" && !component.starts(".") && string::find_control(component, 0) == component.byte_len()
+}
+
+fn safe_path(relative: str) -> bool {
+    * component:relative.split("/") {
+        ? !safe_component(component) { return false; }
+    }
+    true
+}
+
+fn pack_tree(directory: str, prefix: str, excluded: str, publishing: bool) -> str {
+    $entries = file::list_dir(directory).unwrap();
+    // Stable bytewise ordering makes the bundle independent of readdir order.
+    $i: usize = 0;
+    * i < entries.len() {
+        $least = i;
+        $j = i + 1;
+        * j < entries.len() {
+            $left = bytes::Bytes::from_utf8(entries[j]);
+            $right = bytes::Bytes::from_utf8(entries[least]);
+            ? left.compare(right) < 0 { least = j; }
+            j += 1;
+        }
+        $swap = entries[i];
+        entries[i] = entries[least];
+        entries[least] = swap;
+        i += 1;
+    }
+    $bundle = "";
+    * entry:entries {
+        $relative = str::format("{prefix}{entry}");
+        ? publishing && (entry.starts(".") || relative == "build" || relative == excluded) { continue; }
+        ? relative == ".venus" || relative == ".venus.bundle" { continue; }
+        ? !safe_component(entry) { diagnostic::fail(str::format("unsupported planet path: {relative}")); }
+        $full = str::format("{directory}/{entry}");
+        ? file::absolute(full) != full { diagnostic::fail(str::format("symbolic links are not supported in a planet: {relative}")); }
+        ? file::is_dir(full) {
+            ? file::is_file(str::format("{full}/venus.toml")) { diagnostic::fail(str::format("nested projects are not supported in a planet: {relative}")); }
+            $tree = pack_tree(full, str::format("{relative}/"), excluded, publishing);
+            bundle = str::format("{bundle}{tree}");
+        }!? file::is_file(full) {
+            $data = file::read(full);
+            $encoded = bytes::Bytes::from_utf8(data).to_hex();
+            bundle = str::format("{bundle}{relative}\t{encoded}\n");
+        }! { diagnostic::fail(str::format("unsupported planet file: {relative}")); }
+    }
+    bundle
+}
+
+fn verify_package(directory: str, planet: Planet) {
+    $package = manifest::load(directory);
+    $namespace = planet.namespace == "_" ? { "" }! { planet.namespace };
+    ? package.project != planet.name || package.namespace != namespace || package.version != planet.version {
+        diagnostic::fail(str::format("planet manifest identity does not match {}", key(planet)));
+    }
+    ? package.members != "\n" { diagnostic::fail("publish library planets individually, without workspace members"); }
+    targets::library(directory, package);
+    $rows = string::after(package.dependencies, "\n");
+    * rows != "" {
+        $relative = string::after(string::before(rows, "\n"), "\t");
+        ? !is_reference(relative) { diagnostic::fail("published planets must pin every dependency with venus add name@version"); }
+        decode_reference(relative);
+        rows = string::after(rows, "\n");
+    }
+}
+
+fn pack(directory: str, publishing: bool) -> str {
+    $excluded = "";
+    ? publishing {
+        $package = manifest::load(directory);
+        excluded = package.target_dir;
+    }
+    $tree = pack_tree(directory, "", excluded, publishing);
+    str::format("venus-planet-v1\n{tree}")
+}
+
+fn unpack(bundle: str, directory: str) {
+    ? !bundle.starts("venus-planet-v1\n") { diagnostic::fail("unsupported planet bundle format"); }
+    $rows = string::after(bundle, "\n");
+    * rows != "" {
+        ? !rows.contains("\n") { diagnostic::fail("truncated planet bundle"); }
+        $row = string::before(rows, "\n");
+        rows = string::after(rows, "\n");
+        $parts = row.split("\t");
+        ? parts.len() != 2 { diagnostic::fail("invalid planet bundle entry"); }
+        $relative = parts[0];
+        ? !safe_path(relative) { diagnostic::fail(str::format("unsafe planet bundle path: {relative}")); }
+        $full = str::format("{directory}/{relative}");
+        ? file::exists(full) { diagnostic::fail(str::format("duplicate planet bundle path: {relative}")); }
+        layout::ensure_tree(path::parent(full));
+        $data = bytes::Bytes::from_hex(parts[1]).unwrap().to_utf8().unwrap();
+        file::create(full, data);
+    }
+}
+
+fn download(planet: Planet, destination: str) {
+    $registry = source();
+    $suffix = str::format("{}/planet.bundle", key(planet));
+    ? remote(registry) {
+        $url = path::join(registry, suffix);
+        ? process::run("curl", ["--fail", "--silent", "--show-error", "--proto", "=http,https", "--output", destination, "--", url]) != 0 {
+            diagnostic::fail(str::format("cannot fetch planet {}", key(planet)));
+        }
+    }! {
+        $input = path::join(registry, suffix);
+        ? !file::is_file(input) { diagnostic::fail(str::format("planet not found: {}", key(planet))); }
+        file::create(destination, file::read(input));
+    }
+}
+
+fn temporary(parent: str) -> str { file::temp_dir(parent) }
+
+fn discard(directory: str) { process::run("rm", ["-rf", "--", directory]); }
+
+struct LockedPlanet { planet: Planet, hash: str }
+
+fn decode_reference(relative: str) -> LockedPlanet {
+    $parts = relative.split("/");
+    ? parts.len() != 6 || parts[0] != ".venus" || parts[1] != "registry" || !valid_digest(parts[5]) {
+        diagnostic::fail(str::format("invalid pinned planet path: {relative}"));
+    }
+    .{ planet = identity(parts[2], parts[3], parts[4]), hash = parts[5] }
+}
+
+fn installed(root: str, relative: str, locked: LockedPlanet, work: str) -> bool {
+    $directory = str::format("{root}/{relative}");
+    ? !file::is_dir(directory) { return false; }
+    ? file::absolute(directory) != directory { diagnostic::fail("planet cache traverses a symbolic link"); }
+    $bundle_path = str::format("{directory}/.venus.bundle");
+    ? !file::is_file(bundle_path) || file::absolute(bundle_path) != bundle_path || digest(bundle_path, work) != locked.hash {
+        diagnostic::fail(str::format("planet cache integrity mismatch: {relative}; remove the cached planet and fetch again"));
+    }
+    verify_package(directory, locked.planet);
+    ? pack(directory, false) != file::read(bundle_path) { diagnostic::fail(str::format("planet cache content mismatch: {relative}; remove the cached planet and fetch again")); }
+    true
+}
+
+fn install(root: str, relative: str, locked: LockedPlanet, bundle_path: str) -> bool {
+    $destination = str::format("{root}/{relative}");
+    $parent = path::parent(destination);
+    canonical_directory(parent);
+    $directory = temporary(parent);
+    $bundle = file::read(bundle_path);
+    unpack(bundle, directory);
+    verify_package(directory, locked.planet);
+    ? pack(directory, false) != bundle { diagnostic::fail("invalid or noncanonical planet bundle"); }
+    file::create(str::format("{directory}/.venus.bundle"), bundle);
+    ? file::exists(destination) || !file::publish_dir(directory, destination) {
+        discard(directory);
+        return false;
+    }
+    true
+}
+
+@fn ensure(root: str, relative: str) {
+    $locked = decode_reference(relative);
+    $work = temporary("/tmp");
+    ? !installed(root, relative, locked, work) {
+        $bundle = str::format("{work}/planet.bundle");
+        download(locked.planet, bundle);
+        ? digest(bundle, work) != locked.hash { diagnostic::fail(str::format("planet checksum mismatch: {relative}")); }
+        ? !install(root, relative, locked, bundle) && !installed(root, relative, locked, work) { diagnostic::fail("could not install planet cache"); }
+    }
+    discard(work);
+}
+
+@fn add(root: str, spec: str) -> str {
+    $planet = reference(spec);
+    $work = temporary("/tmp");
+    $bundle = str::format("{work}/planet.bundle");
+    download(planet, bundle);
+    $hash = digest(bundle, work);
+    $relative = str::format(".venus/registry/{}/{hash}", key(planet));
+    $locked: LockedPlanet = .{ planet = planet, hash = hash };
+    ? !installed(root, relative, locked, work) && !install(root, relative, locked, bundle) && !installed(root, relative, locked, work) {
+        diagnostic::fail("could not install planet cache");
+    }
+    discard(work);
+    relative
+}
+
+@fn publish(root: str) -> str {
+    $package = manifest::load(root);
+    ? package.namespace == "_" { diagnostic::fail("planet namespace '_' is reserved"); }
+    $namespace = package.namespace == "" ? { "_" }! { package.namespace };
+    $planet = identity(namespace, package.project, package.version);
+    verify_package(root, planet);
+    $registry = source();
+    ? remote(registry) { diagnostic::fail("publishing requires a writable local registry directory"); }
+    layout::ensure_tree(registry);
+    $base = file::absolute(registry);
+    ? base == root || base.starts(str::format("{root}/")) { diagnostic::fail("registry must be outside the publishing project"); }
+    $destination = str::format("{base}/{}", key(planet));
+    $parent = path::parent(destination);
+    canonical_directory(parent);
+    ? file::exists(destination) { diagnostic::fail(str::format("planet version already published: {}", key(planet))); }
+    $bundle = pack(root, true);
+    $temp = temporary(parent);
+    $snapshot = temporary("/tmp");
+    unpack(bundle, snapshot);
+    verify_package(snapshot, planet);
+    discard(snapshot);
+    file::create(str::format("{temp}/planet.bundle"), bundle);
+    ? !file::publish_dir(temp, destination) {
+        discard(temp);
+        diagnostic::fail(str::format("planet version already published: {}", key(planet)));
+    }
+    $name = planet.name;
+    $version = planet.version;
+    ? namespace == "_" { return str::format("{name}@{version}"); }
+    str::format("{namespace}/{name}@{version}")
+}

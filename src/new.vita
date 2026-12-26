@@ -86,7 +86,7 @@ fn already_exists(directory: str) {
     $src = str::format("{temp}/src");
     file::ensure_dir(src);
     file::create(str::format("{src}/{entry}"), source);
-    file::create(str::format("{temp}/.gitignore"), "/build/\n");
+    file::create(str::format("{temp}/.gitignore"), "/build/\n/.venus/\n");
     ? !file::publish_dir(temp, path) {
         file::remove_file(str::format("{src}/{entry}"));
         file::remove_dir(src);

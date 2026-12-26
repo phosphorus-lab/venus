@@ -115,7 +115,38 @@ fn main() { io::writeln(geometry::identity(42)); }
 
 Inside a library, `venus check` checks its declarations and `venus build` writes `build/debug/<planet>.o`. With `--release`, the object goes in `build/release/`. A library declares functions without a `main`. Its `[lib]` entry defaults to `lib.vita` inside its source directory. Venus reads dependency sources for types and generic specialization. Each package sees its own direct dependencies. A dependency entry can use a different alias in the manifest, and a collision with a same-named local module is reported at the import.
 
-`add`, `check`, `build` and `run` resolve the dependency graph. Venus passes resolved dependency aliases and library entries directly to vitac. Standalone compiler and editor sessions can resolve imports from project manifests on a fresh checkout. Version control should contain manifests and source files.
+`add`, `fetch`, `check`, `build` and `run` resolve the dependency graph. Venus passes resolved dependency aliases and library entries directly to vitac. Standalone compiler and editor sessions can resolve imports from project manifests once registry dependencies have been fetched. Version control should contain manifests and source files.
+
+## Registry library planets
+
+A registry stores immutable published versions of library planets. By default Venus uses `$HOME/.venus/registry`. Set `VENUS_REGISTRY` to a writable directory to publish there or to an HTTP(S) base URL to download from a registry served as static files.
+
+```sh
+export VENUS_REGISTRY="$HOME/my-registry"
+venus new --lib geometry
+cd geometry
+venus publish
+cd ../hello
+venus add geometry@0.0.1
+venus run
+```
+
+If the library declares `namespace = "math"` in `[project]`, consumers use `venus add math/geometry@0.0.1`. The imported alias is the library name, and the qualified Vita import is also available.
+
+`venus publish` uses the library's manifest name, optional namespace, and exact `major.minor.patch` version. A second publication of the same identity and version is rejected. A published planet contains its UTF-8 project files, excluding hidden files and directories, build output, and local caches. Symlinks, nested projects, workspace dependencies, and ordinary path dependencies are rejected. Use `venus add` with a version to pin each registry dependency before publishing a library that depends on other planets.
+
+Venus records the precise version and SHA-256 in an ordinary relative dependency path in `venus.toml`:
+
+```toml
+[dependencies]
+geometry = ".venus/registry/_/geometry/0.0.1/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+```
+
+The suffix here is illustrative. `venus add` computes the actual hash, verifies the manifest identity, and installs the library. Commit `venus.toml` and ignore `.venus/`, which contains downloaded sources. `venus fetch` reconstructs all pinned dependencies, including transitive dependencies and workspace members, after a fresh checkout. `venus check`, `venus build`, and `venus run` perform the same resolution when needed. Installed packages are checked against their pinned digest and contents on each resolution, so a working checkout can continue offline. If a cached package has changed, remove its directory and run `venus fetch`.
+
+A static HTTP(S) registry serves `<namespace>/<name>/<version>/planet.bundle`, with `_` used for planets without a namespace. Serve the registry directory produced by `venus publish` at the configured base URL. HTTP registries are download-only; use a local writable directory to prepare publications. The first `venus add` trusts the configured registry to supply the requested version. Use HTTPS for a remote registry and commit the resulting digest for subsequent reproducible builds. SHA-256 checking requires `sha256sum`, and HTTP(S) downloads require `curl`. Exact stable versions are supported; version ranges, pre-release versions, and authenticated remote publishing are outside this release.
+
+Run `sh tests/registry.sh` with a checkout-local Venus executable to exercise local publishing, transitive resolution, offline builds, integrity checks, and HTTP downloads.
 
 ## Workspaces and output directories
 
@@ -153,7 +184,7 @@ The cache is local to the build tree. Source files and manifests remain the inpu
 
 ## Manifest scope
 
-Venus reads a TOML subset covering the tables above, bare identifier keys, double-quoted paths, blank lines and comments. Names use ASCII letters, digits and underscores, starting with a letter or underscore. Entry files belong to the project that declares them. Dependencies can refer to other local project directories. Paths containing spaces and Unicode work. The first release supports local path dependencies.
+Venus reads a TOML subset covering the tables above, bare identifier keys, double-quoted paths, blank lines and comments. Names use ASCII letters, digits and underscores, starting with a letter or underscore. Entry files belong to the project that declares them. Dependencies can refer to local directories, workspace members, and SHA-256-pinned registry planets. Paths containing spaces and Unicode work.
 
 New projects start at version `0.0.1`. Existing manifests can omit `version`. Each target and library resolves `entry` relative to its own `source_dir`, which is relative to the manifest directory and defaults to `.`.
 

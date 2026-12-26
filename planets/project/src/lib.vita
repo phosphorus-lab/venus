@@ -5,12 +5,33 @@
 #layout;
 #manifest;
 #register;
+#registry;
+#stdlib::string;
 #targets;
 
 @fn root() -> str { layout::root() }
 @fn is_name(name: str) -> bool { layout::is_name(name) }
 @fn fail(message: str) { diagnostic::fail(message); }
 @fn add_dependency(root: str, directory: str) { register::register(root, directory); }
+@fn add_registry(root: str, spec: str) { register::register_registry(root, spec); }
+@fn publish(root: str) -> str {
+    $package = manifest::load(root);
+    dependencies::resolve(root, package);
+    registry::publish(root)
+}
+@fn fetch(root: str) {
+    $package = manifest::load(root);
+    dependencies::resolve(root, package);
+    $rows = string::after(package.members, "\n");
+    * rows != "" {
+        $row = string::before(rows, "\n");
+        $member = string::after(row, "\t");
+        $member_root = file::absolute(str::format("{root}/{member}"));
+        $member_package = manifest::load(member_root);
+        dependencies::resolve(member_root, member_package);
+        rows = string::after(rows, "\n");
+    }
+}
 
 struct BuildSettings { members: str, directory: str, alias: str, member_path: str, default_name: str }
 

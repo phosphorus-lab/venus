@@ -2,9 +2,15 @@
 #project;
 
 @fn execute() {
-    ? process::argc() != 3 { project::fail("usage: venus add <project-directory>"); }
+    ? process::argc() != 3 { project::fail("usage: venus add <project-directory | [namespace/]name@version>"); }
     $root = project::root();
-    $dep = file::absolute(process::arg(2));
+    $argument = process::arg(2);
+    ? !file::is_dir(argument) && argument.contains("@") {
+        project::add_registry(root, argument);
+        io::writeln(str::format("Added {argument}"));
+        return;
+    }
+    $dep = file::absolute(argument);
     project::add_dependency(root, dep);
     io::writeln(str::format("Added {dep}"));
 }

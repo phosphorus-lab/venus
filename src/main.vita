@@ -10,7 +10,9 @@ fn usage() {
     io::writeln("  venus version | --version | -V");
     io::writeln("  venus clean");
     io::writeln("  venus new [--lib] <directory>");
-    io::writeln("  venus add <project-directory>");
+    io::writeln("  venus add <project-directory | [namespace/]name@version>");
+    io::writeln("  venus publish");
+    io::writeln("  venus fetch");
     io::writeln("  venus check [target-or-member]");
     io::writeln("  venus build [target-or-member] [--release]");
     io::writeln("  venus run [target-or-member] [--release] [-- program-arguments...]");
@@ -26,6 +28,16 @@ fn main() {
     !? action == "clean" { clean::execute(); }
     !? action == "new" { new::execute(); }
     !? action == "add" { add::execute(); }
+    !? action == "publish" {
+        ? process::argc() != 2 { project::fail("usage: venus publish"); }
+        $name = project::publish(project::root());
+        io::writeln(str::format("Published {name}"));
+    }
+    !? action == "fetch" {
+        ? process::argc() != 2 { project::fail("usage: venus fetch"); }
+        project::fetch(project::root());
+        io::writeln("Fetched dependencies");
+    }
     !? action == "check" || action == "build" || action == "run" { build::execute(action); }
     ! { project::fail(str::format("unknown command: {action}; use venus --help")); }
 }

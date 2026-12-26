@@ -2,6 +2,7 @@
 #diagnostic;
 #layout;
 #manifest;
+#registry;
 #targets;
 #workspace_members;
 
@@ -40,6 +41,7 @@ fn visit(root: str, package, ancestors: str, graph: Graph) -> Graph {
                 diagnostic::fail(str::format("{location}: missing workspace member {alias}: {path}"));
             }
         }
+        ? registry::is_reference(relative) { registry::ensure(root, relative); }
         ? !file::is_dir(path) { diagnostic::fail(str::format("missing dependency {alias}: {path}")); }
         $dep_root = file::absolute(path);
         $dep = manifest::load(dep_root);

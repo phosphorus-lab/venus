@@ -3,6 +3,7 @@
 #diagnostic;
 #layout;
 #manifest;
+#registry;
 #toml;
 
 fn insert_dep(source: str, alias: str, path: str) -> str {
@@ -23,9 +24,22 @@ fn insert_dep(source: str, alias: str, path: str) -> str {
 }
 
 @fn register(root: str, dep: str) {
+    register_path(root, dep, false);
+}
+
+@fn register_registry(root: str, spec: str) {
+    register_path(root, spec, true);
+}
+
+fn register_path(root: str, dep: str, remote: bool) {
     $canonical = file::absolute(root);
     file::lock_directory(canonical);
-    $dep_root = file::absolute(dep);
+    $p = dep;
+    ? remote {
+        $relative = registry::add(canonical, dep);
+        p = str::format("{canonical}/{relative}");
+    }
+    $dep_root = file::absolute(p);
     $dep_manifest = manifest::load(dep_root);
     $alias = dep_manifest.project;
     $path = layout::manifest_path(canonical);
